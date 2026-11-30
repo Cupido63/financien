@@ -1426,6 +1426,8 @@ function histRendForm(){
 
 /* ============ Weergaven ============ */
 const ICON = {
+  uitgaven:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  inkomsten:'<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>',
   kort:'<path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/>',
   inkomen:'<path d="M12 2v20"/><path d="M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   vrij:'<path d="M3 10h18"/><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M8 3v4M16 3v4"/><path d="M9 15l2 2 4-4"/>',
@@ -1440,10 +1442,10 @@ const ICON = {
   prognose:'<path d="M3 3v18h18M7 15l4-4 3 3 6-7"/>',
   instellingen:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
-const VIEWS = [['overzicht','Overzicht'],['rekeningen','Rekeningen'],['kort','Planning per maand'],['vrij','Vrij geld'],['inkomen','Inkomen'],['invoer','Invoeren per maand'],['maand','Maandoverzicht'],['analyse','Analyse'],['vast','Vast en terugkerend'],['investeringen','Grote uitgaven'],['rendement','Rendement'],['prognose','Planning per jaar'],['instellingen','Instellingen']];
+const VIEWS = [['overzicht','Overzicht'],['rekeningen','Rekeningen'],['kort','Planning per maand'],['vrij','Vrij geld'],['inkomen','Inkomsten per persoon'],['uitmaand','Uitgaven per maand'],['inmaand','Inkomsten per maand'],['maand','Maandoverzicht'],['analyse','Analyse'],['vastuit','Vaste lasten'],['vastin','Vaste inkomsten'],['investeringen','Grote uitgaven'],['rendement','Rendement'],['prognose','Planning per jaar'],['instellingen','Instellingen']];
 /* Menu in hoofdonderdelen; binnen een onderdeel tabbladen */
-const NAV=[['overzicht','Overzicht',['overzicht']],['rekeningen','Rekeningen',['rekeningen']],['invoeren','Invoeren',['invoer','vast','investeringen','maand']],['planning','Planning',['kort','prognose','vrij','inkomen']],['analyse','Analyse',['analyse']],['rendement','Rendement',['rendement']],['instellingen','Instellingen',['instellingen']]];
-const SUBNAME={invoer:'Per maand',vast:'Vast en terugkerend',investeringen:'Grote uitgaven',maand:'Maandoverzicht',kort:'Per maand',prognose:'Per jaar (30 jaar)',vrij:'Vrij geld',inkomen:'Inkomen'};
+const NAV=[['overzicht','Overzicht',['overzicht']],['rekeningen','Rekeningen',['rekeningen']],['uitgaven','Uitgaven',['uitmaand','vastuit','investeringen']],['inkomsten','Inkomsten',['inmaand','vastin','inkomen']],['planning','Planning',['kort','prognose','vrij','maand']],['analyse','Analyse',['analyse']],['rendement','Rendement',['rendement']],['instellingen','Instellingen',['instellingen']]];
+const SUBNAME={uitmaand:'Per maand',vastuit:'Vaste lasten',investeringen:'Grote uitgaven',inmaand:'Per maand',vastin:'Vaste inkomsten',inkomen:'Per persoon',maand:'Maandoverzicht',kort:'Per maand',prognose:'Per jaar (30 jaar)',vrij:'Vrij geld'};
 const lastSub={};
 const navOf=v=>NAV.find(n=>n[2].includes(v));
 let anPieYear=null, anPieCat=null, anCmp=null;
@@ -1451,7 +1453,7 @@ let view='overzicht', selYm=null, openHist={}, gridYm=null, gridOpen={}, anKind=
 
 function renderNav(){
   $('#nav').innerHTML=`<div class="brand">Huishoudfinanciën<small>${esc(S.settings.people.join(' & '))}</small></div>`+
-    NAV.map(([k,l,subs])=>`<a href="#${k}" class="${subs.includes(view)?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[{invoeren:'invoer',planning:'prognose'}[k]||k]}</svg>${l}</a>`).join('');
+    NAV.map(([k,l,subs])=>`<a href="#${k}" class="${subs.includes(view)?'on':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[{planning:'prognose'}[k]||k]||ICON.invoer}</svg>${l}</a>`).join('');
 }
 function isEmptyData(){ return !S.demo && !S.accounts.length && !S.actuals.length && !S.recurring.length; }
 function demoBanner(){ if(S.loading) return `<div class="info">Gegevens laden…</div>`; if(isEmptyData()) return `<div class="info"><b>Nog geen gegevens.</b> Zet je gegevens over uit de vorige versie van de app: open daar <b>Instellingen → Back-up kopiëren</b> (of downloaden), en kies hier <a href="#instellingen">Instellingen → Back-up plakken</a> (of terugzetten).</div>`; return S.demo?`<div class="warn">Je bekijkt <b>verzonnen voorbeeldgegevens</b>. Wis ze via Instellingen voordat je echte gegevens invoert.</div>`:''; }
@@ -1846,7 +1848,7 @@ function vInkomen(){
   const chart=series.length?stackChart({labels:years.map(String),series,h:280,step:5000}).replace(/<div class="legend">[\s\S]*<\/div>$/,'')+`<div class="legend lgroups">${legend.join('')}</div>`:'<p class="muted">Nog geen inkomsten ingevuld.</p>';
   const cf=incomeConflicts();
   const warn=(cf.plan.length||cf.exp.length)?`<div class="warn"><b>Let op:</b> bij <b>Invoeren</b> staan ook nog verwachte inkomsten voor de toekomst${cf.plan.length?` (${cf.plan.length} keer bij het jaaroverzicht)`:''}${cf.exp.length?` en ${cf.exp.length} losse verwachting${cf.exp.length===1?'':'en'}`:''}. Die gaan vóór wat hier staat en kunnen dubbel tellen of inkomsten wegdrukken. Wil je alles op deze ene pagina regelen? <button class="btn sm" data-a="incClear" style="margin-left:6px">Verwachtingen bij Invoeren wissen</button><div class="small" style="margin-top:4px">Werkelijk ontvangen bedragen uit het verleden blijven gewoon staan.</div></div>`:'';
-  return `<div class="row"><div><h1>Inkomen</h1><p class="sub">Eén plek voor al jullie netto inkomsten, nu en in de toekomst.</p></div></div>${demoBanner()}
+  return `<div class="row"><div><h1>Inkomsten per persoon</h1><p class="sub">Dezelfde vaste inkomsten als bij Vaste inkomsten, maar per persoon, met een grafiek van de komende 30 jaar.</p></div></div>${demoBanner()}
 
   ${warn}
   ${people.filter(p=>p!=='Samen').map(card).join('')}
@@ -2140,18 +2142,18 @@ function hgAction(a,b){
 const CARD_HELP=[
  ['Vermogen per maand, per rekening',['De stand van elke rekening aan het eind van elke maand, met de datum van het gebruikte saldo.','Je ingevoerde saldi (Rekeningen → Saldo invoeren). Een saldo op de 1e telt als stand van de vorige maand.','Dezelfde totalen als Vermogen per maand op het Overzicht en Vermogen eind bij Planning per maand.']],
  ['Vermogen per maand',['Je totale vermogen en het direct beschikbare deel, per maand.','De laatst bekende saldi van al je rekeningen per maandeinde.','Startpunt voor Planning per maand, Vrij geld en Planning per jaar.']],
- ['Inkomsten en uitgaven, laatste 12 maanden',['Wat er per maand binnenkwam en uitging.','Invoeren (werkelijk) en anders de verwachting uit Vast en terugkerend. Investeringen tellen mee als afschrijving per maand.','Ook te zien bij Maand en Analyse.']],
+ ['Inkomsten en uitgaven, laatste 12 maanden',['Wat er per maand binnenkwam en uitging.','Invoeren (werkelijk) en anders de verwachting uit Vaste lasten / Vaste inkomsten. Investeringen tellen mee als afschrijving per maand.','Ook te zien bij Maand en Analyse.']],
  ['Te doen',['Wat er ontbreekt of binnenkort speelt: saldi bijwerken, uitgaven invullen, aflopende deposito\'s, categorieën indelen.','De app kijkt zelf naar je rekeningen, Invoeren, Instellingen en de CBS-cijfers.','Klik op een punt om er direct naartoe te gaan. Is iets geregeld, dan verdwijnt het vanzelf.']],
- ['Komende 12 maanden',['Wijzigingen die eraan komen: nieuwe of aflopende vaste posten en verwachte uitgaven.','Vast en terugkerend, Invoeren (verwachting) en Grote uitgaven.','Rekent mee in Planning per maand en Vrij geld.']],
- ['Erin en eruit per maand',['Per maand wat erin komt (links) en wat eruit gaat (rechts).','Werkelijke maanden: Invoeren. Toekomst: verwachte inkomsten, gemiddelde uitgaven, Vast en terugkerend en Grote uitgaven.','Bepaalt het verwachte vermogen bij Planning per maand.','Zelfde bedragen als de tabel Per maand: gemiddelde van {BN} maanden, inflatie vanaf volgend jaar, grote uitgaven in de maand van betaling.']],
+ ['Komende 12 maanden',['Wijzigingen die eraan komen: nieuwe of aflopende vaste posten en verwachte uitgaven.','Vaste lasten / Vaste inkomsten, Invoeren (verwachting) en Grote uitgaven.','Rekent mee in Planning per maand en Vrij geld.']],
+ ['Erin en eruit per maand',['Per maand wat erin komt (links) en wat eruit gaat (rechts).','Werkelijke maanden: Invoeren. Toekomst: verwachte inkomsten, gemiddelde uitgaven, Vaste lasten / Vaste inkomsten en Grote uitgaven.','Bepaalt het verwachte vermogen bij Planning per maand.','Zelfde bedragen als de tabel Per maand: gemiddelde van {BN} maanden, inflatie vanaf volgend jaar, grote uitgaven in de maand van betaling.']],
  ['Per maand uitgerekend',['De berekening per maand: begin + inkomsten − uitgaven ± rendement = eind.','Grijs = werkelijk (saldi en Invoeren), wit = verwachting.','Het eindvermogen is het begin van de volgende maand en van Planning per jaar.','Uitgaven = gemiddelde van {BN} maanden; inflatie en inkomensgroei vanaf volgend jaar; veranderende vaste lasten alleen het verschil; grote uitgaven volledig in de maand van betaling; rendement de eerste {RY} jaar per rekening, daarna het percentage uit Instellingen.']],
  ['Per maand',['De berekening per maand: begin + inkomsten − uitgaven ± rendement = eind.','Grijs = werkelijk (saldi en Invoeren), wit = verwachting.','Het eindvermogen is het begin van de volgende maand en van Planning per jaar.','Uitgaven = gemiddelde van {BN} maanden; inflatie en inkomensgroei vanaf volgend jaar; veranderende vaste lasten alleen het verschil; grote uitgaven volledig in de maand van betaling; rendement de eerste {RY} jaar per rekening, daarna het percentage uit Instellingen.']],
  ['Verloop vrij opneembaar tegoed',['Hoeveel geld je vrij kunt opnemen, per maand vooruit.','Saldi van rekeningen met "direct beschikbaar", plus aflopende deposito\'s en rente.','Laat zien wanneer vastgezet geld vrijkomt.','Alleen rekeningen met "direct beschikbaar"; deposito\'s pas op de einddatum. Inkomsten en uitgaven als bij Planning per maand.']],
  ['Vastgezet geld',['Deposito\'s en ander vastgezet geld, met de datum waarop het vrijkomt.','Rekeningen zonder "direct beschikbaar", met einddatum en rente.','Komt terug in Vrij geld en het verwachte rendement.']],
  ['Uitgaven per categorie',['Waar je geld naartoe ging in de gekozen periode, van groot naar klein.','Werkelijke uitgaven uit Invoeren; investeringen als afschrijving.','Basis voor je persoonlijke inflatie en de gemiddelde uitgaven in de planning.']],
- ['Inkomsten per categorie',['Waar je geld vandaan kwam in de gekozen periode.','Werkelijke inkomsten uit Invoeren.','Vergelijk met Planning → Inkomen.']],
+ ['Inkomsten per categorie',['Waar je geld vandaan kwam in de gekozen periode.','Werkelijke inkomsten uit Invoeren.','Vergelijk met Inkomsten → Vaste inkomsten.']],
  ['Uitgaven per maand, per categorie',['Per maand je uitgaven, opgebouwd uit hoofdgroepen of categorieën.','Werkelijke uitgaven uit Invoeren, plus afschrijving van investeringen.','Hetzelfde als de tabel Uitgaven per categorie, maar per maand.']],
- ['Inkomsten per maand, per categorie',['Per maand je inkomsten, opgebouwd uit hoofdgroepen of categorieën.','Werkelijke inkomsten uit Invoeren.','Vergelijk met Planning → Inkomen.']],
+ ['Inkomsten per maand, per categorie',['Per maand je inkomsten, opgebouwd uit hoofdgroepen of categorieën.','Werkelijke inkomsten uit Invoeren.','Vergelijk met Inkomsten → Vaste inkomsten.']],
  ['Uitgaven per jaar',['Je totale uitgaven per jaar. Klik op een jaar voor de verdeling.','Werkelijke uitgaven uit Invoeren, plus afschrijving.','Basis voor Jaren vergelijken.']],
  ['Inkomsten per jaar',['Je totale inkomsten per jaar. Klik op een jaar voor de verdeling.','Werkelijke inkomsten uit Invoeren.','Basis voor Jaren vergelijken.']],
  ['Verdeling van je vermogen',['Je vermogen per soort (sparen, deposito\'s, beleggingen …) met het verwachte rendement.','Huidige saldi; rendement uit je rentepercentages en verwachte rendementen.','Zelfde berekening als Verwacht rendement komende jaren.']],
@@ -2164,25 +2166,29 @@ const CARD_HELP=[
  ['Vermogensbelasting (box 3)',['Een schatting van je box 3-belasting per jaar.','Saldi op 1 januari, de percentages van de Belastingdienst en je werkelijke rendement.','Alleen ter informatie; je aangifte is leidend.','Saldi op 1 januari; percentages en heffingsvrij vermogen van de Belastingdienst; 36%. Je betaalt het laagste van forfaitair en werkelijk rendement.']],
  ['Rendement tot nu, per jaar',['Het behaalde rendement per rekening en in totaal.','Ontvangen rente, saldi en waardestijging min bijstortingen.','Vergelijk met Verwacht tegenover werkelijk.','Deposito-rente telt in het jaar van uitbetaling (uitkeringsdatum of einddatum), niet verdeeld over de looptijd. Ontvangen rente die je zelf invoert gaat voor.']],
  ['Handmatig ingevoerd',['Rendementen die je zelf hebt ingevuld.','De knop + Rendement handmatig.','Gaan vóór de berekende rendementen.']],
- ['Verwacht vermogen',['Je vermogen aan het eind van elk jaar, met inkomsten en uitgaven per jaar.','Vermogen nu, Planning → Inkomen, gemiddelde uitgaven ({BN} mnd), Vast en terugkerend, Grote uitgaven en de aannames.','Lange termijn: kun je je plannen betalen?','Elk jaar = de optelling van de twaalf maanden bij Per maand. Rendement de eerste {RY} jaar per rekening, daarna het percentage per jaar. Hypotheek stijgt niet mee met inflatie.']],
- ['Verwachte netto-inkomsten per maand, per persoon',['Jullie verwachte netto-inkomsten per maand, per persoon en soort.','Planning → Inkomen, Vast en terugkerend en de inkomensgroei; AOW uit de geboortedatum.','Inkomsten in Planning per jaar.','Netto, in euro\'s van nu. Inkomensgroei vanaf volgend jaar; lijfrente groeit niet mee.']],
+ ['Verwacht vermogen',['Je vermogen aan het eind van elk jaar, met inkomsten en uitgaven per jaar.','Vermogen nu, Inkomsten → Vaste inkomsten, gemiddelde uitgaven ({BN} mnd), Vaste lasten / Vaste inkomsten, Grote uitgaven en de aannames.','Lange termijn: kun je je plannen betalen?','Elk jaar = de optelling van de twaalf maanden bij Per maand. Rendement de eerste {RY} jaar per rekening, daarna het percentage per jaar. Hypotheek stijgt niet mee met inflatie.']],
+ ['Verwachte netto-inkomsten per maand, per persoon',['Jullie verwachte netto-inkomsten per maand, per persoon en soort.','Inkomsten → Vaste inkomsten, Vaste lasten / Vaste inkomsten en de inkomensgroei; AOW uit de geboortedatum.','Inkomsten in Planning per jaar.','Netto, in euro\'s van nu. Inkomensgroei vanaf volgend jaar; lijfrente groeit niet mee.']],
  ['Aannames per jaar en uitkomst',['Per jaar de percentages en de uitkomst. Vul een vakje in om een jaar aan te passen.','Instellingen (standaard) en je persoonlijke inflatie (grijs).','Rekent direct door in Verwacht vermogen.','Leeg vakje = de standaard uit Instellingen. Inflatie en groei gaan in vanaf volgend jaar. Het rendementspercentage telt pas na de eerste {RY} jaar (daarvoor per rekening).']],
  ['Basis voor de uitgaven',['Je gemiddelde uitgaven per maand, het startpunt voor de toekomst.','Werkelijke uitgaven van de laatste {BN} maanden (instelbaar), zonder grote uitgaven.','Planning per maand en per jaar, met inflatie vanaf volgend jaar.','Gemiddelde over {BN} maanden, zonder grote uitgaven en afschrijving (die tellen apart in de maand van betaling).']],
+ ['Grote uitgaven',['Alle grote uitgaven: betaald en gepland. Met de knoppen kies je Alles, Gepland of Betaald; klik op een kolomkop om te sorteren.','Wat je bij + Grote uitgave invoert, en losse uitgaven boven het grensbedrag.','Planning en Vrij geld: volledig in de maand van betaling. Analyse en Maandoverzicht: in één keer of als afschrijving.','Afschrijving = bedrag ÷ aantal maanden, vanaf de maand van betaling. Grote uitgaven tellen niet mee in het gemiddelde van de planning.']],
  ['Toekomstige grote uitgaven',['Grote uitgaven met een datum in de toekomst, en of ze in één keer meetellen of worden afgeschreven.','Wat je bij Grote uitgaven (of bij Per maand als verwachting) invult.','Tellen mee in Planning: per maand in de maand van betaling, bij 30 jaar in het jaar van betaling.','Planning: het hele bedrag in de maand van betaling. Analyse: in één keer of verdeeld over het aantal maanden afschrijving.']],
  ['Toekomstige aankopen',['Grote aankopen die je verwacht, met datum en bedrag.','Grote uitgaven met een datum in de toekomst.','Tellen volledig mee in het jaar van betaling.']],
- ['Momenten in de planning',['Belangrijke momenten: stoppen met werken, pensioen, AOW.','Instellingen → Personen en Vast en terugkerend.','Bepalen wanneer inkomsten veranderen in de planning.']],
- ['Inkomsten per persoon',['Verwachte inkomsten per persoon in het eerste planjaar.','Planning → Inkomen en Vast en terugkerend.','Planning per jaar.']],
- ['Zo ziet jullie inkomen eruit, per jaar',['Verwachte inkomsten per jaar, per persoon en soort.','Planning → Inkomen en Vast en terugkerend.','Planning per maand en Planning per jaar.']],
+ ['Momenten in de planning',['Belangrijke momenten: stoppen met werken, pensioen, AOW.','Instellingen → Personen en Vaste lasten / Vaste inkomsten.','Bepalen wanneer inkomsten veranderen in de planning.']],
+ ['Inkomsten per persoon',['Verwachte inkomsten per persoon in het eerste planjaar.','Inkomsten → Vaste inkomsten en Vaste lasten / Vaste inkomsten.','Planning per jaar.']],
+ ['Zo ziet jullie inkomen eruit, per jaar',['Verwachte inkomsten per jaar, per persoon en soort.','Inkomsten → Vaste inkomsten en Vaste lasten / Vaste inkomsten.','Planning per maand en Planning per jaar.']],
  ['Vaste lasten',['Vaste uitgaven die beginnen, stoppen of veranderen.','Wat je hier invult.','Alleen het verschil met nu telt mee in de planning.','Je huidige vaste lasten zitten al in het gemiddelde. Alleen het verschil met nu telt, vanaf de maand van de wijziging; daarna met inflatie (behalve hypotheek).']],
- ['Vaste inkomsten',['Vaste inkomsten met start- en einddatum, zoals salaris, pensioen of AOW.','Wat je hier invult.','Planning → Inkomen, Planning per maand en Planning per jaar.','Netto bedragen in euro\'s van nu; de inkomensgroei komt er in de planning vanaf volgend jaar bij.']],
- ['Kalender',['Wat er de komende 12 maanden verandert of afloopt.','Vast en terugkerend en Grote uitgaven.','Overzicht → Komende 12 maanden.']],
+ ['Vaste inkomsten',['Vaste inkomsten met start- en einddatum, zoals salaris, pensioen of AOW.','Wat je hier invult.','Inkomsten → Vaste inkomsten, Planning per maand en Planning per jaar.','Netto bedragen in euro\'s van nu; de inkomensgroei komt er in de planning vanaf volgend jaar bij.']],
+ ['Kalender',['Wat er de komende 12 maanden verandert of afloopt.','Vaste lasten / Vaste inkomsten en Grote uitgaven.','Overzicht → Komende 12 maanden.']],
  ['Alle investeringen',['Al je investeringen met afschrijving per maand, wat al is afgeschreven en wat resteert. 📎 = bijlagen.','Uitgaven boven het grensbedrag (Instellingen), ingevoerd bij Invoeren of hier.','De afschrijving telt mee in je maanduitgaven en Analyse; de betaling zie je in je saldi.','Afschrijving = bedrag ÷ aantal maanden, vanaf de maand van betaling. Alleen voor Analyse en Maandoverzicht; de planning rekent met de betaling.']],
+ ['Grote uitgaven in',['Grote uitgaven (boven het grensbedrag) in deze maand.','Wat je bij Uitgaven invoert.','Planning: in de maand van betaling; Analyse: als afschrijving.']],
+ ['Losse uitgaven in',['Losse uitgaven met een eigen datum in deze maand.','+ Losse uitgave, of eerder via het Maandoverzicht.','Tellen bij het maandbedrag op.']],
+ ['Losse inkomsten in',['Losse inkomsten met een eigen datum in deze maand.','+ Losse inkomst.','Tellen bij de inkomsten van die maand op.']],
  ['Investeringen in',['Investeringen in deze maand en hun afschrijving per maand.','Uitgaven boven het grensbedrag (Instellingen).','Afschrijving telt mee in de maanduitgaven; de betaling zie je in je saldi.']],
  ['Ingevoerd in deze maand',['Alles wat je voor deze maand hebt ingevoerd.','Invoeren.','Maand, Analyse en Planning per maand.']],
  ['Incidentele bedragen en investeringen in deze periode',['Losse bedragen en investeringen in de gekozen periode.','Invoeren en Grote uitgaven.','Planning per maand en de planning.']],
  ['Goudprijs 24 karaat',['Huidige goudprijs per gram om de waarde van je goud bij te werken.','Goudonline.nl (zelf invullen of via de knop).','Waarde van je goudrekening.']],
  ['Vooruitblik renterekeningen',['Verwachte rente en saldo per renterekening.','Saldi, rente en verwachte inleg.','Verwacht rendement.']],
- ['Lijfrente en aanvullend pensioen',['Geblokkeerde lijfrenterekeningen met de verwachte uitkering per maand.','Saldo, (deposito)rente, startdatum, looptijd, uitkeringsrente en de belastingtarieven van 2026.','Netto-uitkering als inkomen in Planning → Inkomen, Planning per maand en Planning per jaar. Telt niet mee in vermogen of box 3.']],
+ ['Lijfrente en aanvullend pensioen',['Geblokkeerde lijfrenterekeningen met de verwachte uitkering per maand.','Saldo, (deposito)rente, startdatum, looptijd, uitkeringsrente en de belastingtarieven van 2026.','Netto-uitkering als inkomen in Inkomsten → Vaste inkomsten, Planning per maand en Planning per jaar. Telt niet mee in vermogen of box 3.']],
  ['Personen',['Geboortedatum per persoon.','Wat je hier invult.','AOW-datum en inkomsten in de planning.']]
 ].sort((a,b)=>b[0].length-a[0].length);
 function cardHelpKey(title){ const t=String(title||'').trim().toLowerCase(); const h=CARD_HELP.find(([k])=>t.startsWith(k.toLowerCase())); return h?h[0]:null; }
@@ -2318,8 +2324,8 @@ function recIgnored(r){
   const p=r.person, stop=null, work=false;
   for(let i=s0;i<=e0;i++){ const ym=iYm(i); if(!dueIn(r,ym)) continue;
     if(work && stop && ym>=stop) return {ym,why:`stopdatum van ${p} bij Instellingen → Personen (${mLong(stop)}): salaris telt daarna niet meer mee`};
-    const t=planEff(r.cat,'',ym); if(t&&t.amount!=null) return {ym,why:`bij Invoeren → Inkomsten staat een verwachting voor ${r.cat} van ${E(t.amount)} (vanaf ${mLong(t.from)}); die gaat vóór deze vaste inkomst`};
-    if(p){ const u=planEff(r.cat,p,ym); if(u&&u.amount!=null) return {ym,why:`bij Invoeren → Inkomsten staat een verwachting voor ${r.cat} (${p}) van ${E(u.amount)} (vanaf ${mLong(u.from)}); die gaat vóór deze vaste inkomst`}; } }
+    const t=planEff(r.cat,'',ym); if(t&&t.amount!=null) return {ym,why:`bij Inkomsten → Per maand staat een verwachting voor ${r.cat} van ${E(t.amount)} (vanaf ${mLong(t.from)}); die gaat vóór deze vaste inkomst`};
+    if(p){ const u=planEff(r.cat,p,ym); if(u&&u.amount!=null) return {ym,why:`bij Inkomsten → Per maand staat een verwachting voor ${r.cat} (${p}) van ${E(u.amount)} (vanaf ${mLong(u.from)}); die gaat vóór deze vaste inkomst`}; } }
   return null;
 }
 function planEff(cat,sub,ym){
@@ -2421,9 +2427,9 @@ function vInvoer(){
     ? 'Vul je subcategorieën in, dan rekent de app het totaal van de categorie zelf uit. Vul je alleen het totaal in, dan is dat ook goed. Maandtotalen worden nooit automatisch een investering. Een investering voeg je hieronder apart toe.'
     : mode==='act'
       ? 'Vul de netto-inkomsten in die je deze maand echt hebt ontvangen: per categorie het totaal, of per persoon. De kolom "Verwacht" toont ter vergelijking wat er verwacht werd.'
-      : `Vul de verwachte netto-inkomsten in, per categorie of per persoon. Bedragen gelden als euro's van nu; in de planning per jaar komt de inkomensgroei erbij. Leeg maken = terug naar wat bij Vast en terugkerend staat.`;
-  return `<div class="row"><div><h1>Invoeren per maand</h1><p class="sub">Verleden: wat er werkelijk binnenkwam en uitging. Toekomst: verwachte inkomsten. Alles wordt meteen opgeslagen.</p></div><span class="spacer"></span>
-    <div class="toggle" style="margin-right:8px"><button data-a="invView" data-v="maand" class="${invView==='maand'?'on':''}">Per maand</button><button data-a="invView" data-v="jaar" class="${invView==='jaar'?'on':''}">Jaaroverzicht</button></div><div class="toggle"><button data-a="invKind" data-v="uit" class="${kind==='uit'?'on':''}">Uitgaven</button><button data-a="invKind" data-v="in" class="${kind==='in'?'on':''}">Inkomsten</button></div></div>${demoBanner()}
+      : `Vul de verwachte netto-inkomsten in, per categorie of per persoon. Bedragen gelden als euro's van nu; in de planning per jaar komt de inkomensgroei erbij. Leeg maken = terug naar wat bij Vaste lasten / Vaste inkomsten staat.`;
+  return `<div class="row"><div><h1>${kind==='uit'?'Uitgaven':'Inkomsten'} per maand</h1><p class="sub">${kind==='uit'?'Wat er per maand werkelijk is uitgegeven, per categorie. Voor de toekomst rekent de planning met je gemiddelde; grote uitgaven zet je bij Grote uitgaven.':'Verleden: wat er werkelijk binnenkwam. Toekomst: verwachte inkomsten (gaan vóór Vaste inkomsten).'} Alles wordt meteen opgeslagen.</p></div><span class="spacer"></span>
+    <div class="toggle" style="margin-right:8px"><button data-a="invView" data-v="maand" class="${invView==='maand'?'on':''}">Per maand</button><button data-a="invView" data-v="jaar" class="${invView==='jaar'?'on':''}">Jaaroverzicht</button></div></div>${demoBanner()}
   <div class="card">${monthPicker(ym,'gYm',k=>S.actuals.some(a=>isAct(a)&&a.date.slice(0,7)===k))}<div class="small muted" style="margin-top:6px">Klik op een maand. Donkerblauw = werkelijke ${kind==='uit'?'uitgaven':'inkomsten'} al ingevuld. Wissel van jaar met ‹ › of de keuzelijst. Sneltoetsen: <b>Page Up</b> / <b>Page Down</b> voor de vorige of volgende maand.</div>
   <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><button class="btn sec sm" data-a="gPrev" title="Vorige maand">‹</button><b style="text-transform:capitalize;font-size:17px">${mLong(ym)}</b><button class="btn sec sm" data-a="gNext" title="Volgende maand">›</button>
     ${kind==='in'?`<div class="toggle" style="margin-left:8px"><button data-a="invMode" data-v="act" class="${mode==='act'?'on':''}">Werkelijk</button><button data-a="invMode" data-v="exp" class="${mode==='exp'?'on':''}">Verwachting</button></div>`:''}
@@ -2431,9 +2437,12 @@ function vInvoer(){
     <div class="info" style="margin-top:12px">${info}</div>
     ${totInfo}<div class="tablewrap"><table class="grid-t">${head}${topRow}${rows}${undRow}
     <tr class="tot"><td>Totaal ${mode==='exp'?'verwacht ':''}${kind==='uit'?'uitgaven':'inkomsten'} ${mName(ym)}</td>${mode==='act'&&kind==='in'?`<td class="n muted">${E(totalExp)}</td>`:''}<td></td><td></td><td class="n">${E(total)}</td></tr></table></div>
-    ${kind==='uit'?`<p class="small muted">"Losse invoer" zijn bedragen die je los hebt ingevoerd via "Werkelijke uitgave" op de pagina Maand. Die tellen bij het maandbedrag op. De afschrijving op investeringen (deze maand ${E(dep)}) komt er in de overzichten nog bij.</p>`:''}</div>
-  ${kind==='uit'?`<div class="card"><div class="row"><h2 style="margin:0">Investeringen in ${mName(ym)}</h2><span class="spacer"></span><button class="btn sm" data-a="addAct" data-k="uit">+ Investering</button></div>
-    ${invs.length?`<table style="margin-top:10px"><tr><th>Omschrijving</th><th>Categorie</th><th class="n">Bedrag</th><th class="n">Afschrijving</th><th></th></tr>${invs.map(a=>`<tr><td>${esc(a.note||'')}</td><td>${esc(a.cat)}${a.sub?' · '+esc(a.sub):''}</td><td class="n">${E2(a.amount)}</td><td class="n">${a.months} mnd · ${E2(a.amount/a.months)} p/m</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`).join('')}</table>`:`<p class="muted small" style="margin-top:8px">Geen investeringen in deze maand. Uitgaven boven ${E(S.settings.threshold)} voeg je hier toe; ze worden over de door jou gekozen termijn afgeschreven.</p>`}</div>`:''}`;
+    ${kind==='uit'?`<p class="small muted">"Losse invoer" zijn losse uitgaven met een eigen datum (zie hieronder). Die tellen bij het maandbedrag op. De afschrijving op grote uitgaven (deze maand ${E(dep)}) komt er in de overzichten nog bij.</p>`:''}</div>
+  ${(()=>{ const loose=S.actuals.filter(a=>a.kind===kind&&!a.grid&&a.monthTotal==null&&!isInv(a)&&a.date.slice(0,7)===ym).sort((a,b)=>a.date<b.date?-1:1);
+    return `<div class="card"><div class="row"><h2 style="margin:0">Losse ${kind==='uit'?'uitgaven':'inkomsten'} in ${mName(ym)}</h2><span class="spacer"></span><button class="btn sm sec" data-a="addAct" data-k="${kind}">+ Losse ${kind==='uit'?'uitgave':'inkomst'}</button></div>
+    ${loose.length?`<div class="tablewrap"><table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="n">Bedrag</th><th></th></tr>${loose.map(a=>`<tr><td>${dNl(a.date)}</td><td>${esc(a.note||'')}</td><td>${esc(a.cat)}${a.sub?' · '+esc(a.sub):''}</td><td class="n">${E2(a.amount)}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`).join('')}</table></div>`:`<p class="muted small" style="margin-top:8px">Geen losse ${kind==='uit'?'uitgaven':'inkomsten'} in deze maand.${kind==='uit'?' Grote uitgaven staan bij Uitgaven → Grote uitgaven.':''}</p>`}</div>`; })()}
+  ${kind==='uit'?`<div class="card"><div class="row"><h2 style="margin:0">Grote uitgaven in ${mName(ym)}</h2><span class="spacer"></span><button class="btn sm" data-a="addAct" data-k="uit">+ Grote uitgave</button></div>
+    ${invs.length?`<table style="margin-top:10px"><tr><th>Omschrijving</th><th>Categorie</th><th class="n">Bedrag</th><th class="n">Afschrijving</th><th></th></tr>${invs.map(a=>`<tr><td>${esc(a.note||'')}</td><td>${esc(a.cat)}${a.sub?' · '+esc(a.sub):''}</td><td class="n">${E2(a.amount)}</td><td class="n">${a.months} mnd · ${E2(a.amount/a.months)} p/m</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`).join('')}</table>`:`<p class="muted small" style="margin-top:8px">Geen grote uitgaven in deze maand. Alle grote uitgaven (betaald en gepland) staan bij Uitgaven → Grote uitgaven.</p>`}</div>`:''}`;
 }
 /* ---------- Snelle maandkiezer ---------- */
 const MN=['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'];
@@ -2662,8 +2671,8 @@ function vInvoerJaar(){
     ytop=`<tr class="gtot"><th class="yname" title="Optioneel: vul het totaal van alle uitgaven in die maand in; het deel dat niet over categorieën is verdeeld komt bij &quot;Niet verdeeld&quot;">Maandtotaal invullen</th>${months.map((m,i)=>`<td><input class="gcell yc" data-ym="${m}" data-kind="uit" data-mode="act" data-cat="__TOTAL__" data-sub="" inputmode="decimal" value="${trs[i]?numIn(trs[i].monthTotal):''}" title="Totaal uitgaven ${mLong(m)} – optioneel"></td>`).join('')}<td></td></tr>`;
     if(trs.some(Boolean)){ yund=`<tr class="gcat"><th class="yname">${UNDIST}</th>${months.map((m,i)=>{ const t=trs[i]; if(t) colTot[i]+=t.amount; return `<td>${t?`<input class="gcell yc" readonly data-calc="1" tabindex="-1" data-ym="${m}" data-kind="uit" data-cat="${UNDIST}" value="${numIn(Math.round(t.amount*100)/100)}" title="Rest van het maandtotaal">`:''}</td>`; }).join('')}<td class="n ytot">${E(sum(trs.map(t=>t?t.amount:0)))}</td></tr>`; } }
   const filled=months.filter(m=>S.actuals.some(a=>a.kind===kind&&!isInv(a)&&a.date.slice(0,7)===m)).length;
-  return `<div class="row"><div><h1>Invoeren</h1><p class="sub">Jaaroverzicht: alle maanden naast elkaar. Klik in een vakje om een bedrag te wijzigen; alles wordt meteen opgeslagen.</p></div><span class="spacer"></span>
-    ${`<div class="toggle" style="margin-right:8px"><button data-a="invView" data-v="maand">Per maand</button><button data-a="invView" data-v="jaar" class="on">Jaaroverzicht</button></div>`}<div class="toggle"><button data-a="invKind" data-v="uit" class="${kind==='uit'?'on':''}">Uitgaven</button><button data-a="invKind" data-v="in" class="${kind==='in'?'on':''}">Inkomsten</button></div></div>${demoBanner()}
+  return `<div class="row"><div><h1>${kind==='uit'?'Uitgaven':'Inkomsten'} – jaaroverzicht</h1><p class="sub">Alle maanden naast elkaar. Klik in een vakje om een bedrag te wijzigen; alles wordt meteen opgeslagen.</p></div><span class="spacer"></span>
+    ${`<div class="toggle" style="margin-right:8px"><button data-a="invView" data-v="maand">Per maand</button><button data-a="invView" data-v="jaar" class="on">Jaaroverzicht</button></div>`}</div>${demoBanner()}
   <div class="grid g3" style="margin-bottom:16px"><div class="tile"><div class="lbl">Totaal ${kind==='uit'?'uitgaven':'inkomsten'} ${y}</div><div class="val">${E(sum(colTot))}</div><div class="note">${mode==='act'?'werkelijke bedragen':'verwachte bedragen'}</div></div>
     <div class="tile alt"><div class="lbl">Gemiddeld per maand</div><div class="val">${E(sum(colTot)/Math.max(1,colTot.filter(v=>v).length))}</div><div class="note">over ${colTot.filter(v=>v).length} maand${colTot.filter(v=>v).length===1?'':'en'} met bedragen</div></div>
     <div class="tile alt3"><div class="lbl">Hoogste maand</div><div class="val">${(()=>{ const mx=Math.max(0,...colTot); return mx?E(mx):'–'; })()}</div><div class="note">${(()=>{ const mx=Math.max(0,...colTot); return mx?mLong(months[colTot.indexOf(mx)]):''; })()}</div></div></div>
@@ -2685,15 +2694,14 @@ function looseModal(kind,ym,cat){
   $('#lmClose').onclick=()=>{ closeModal(); keepScroll(); };
   $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov'){ closeModal(); keepScroll(); } });
 }
-function vVast(){
+function vVast(kind='uit'){
   const row=r=>{ const ig=recIgnored(r); return `<tr><td>${esc(r.name)}${ig?`<div class="small" style="color:#b26b00;max-width:340px;white-space:normal">⚠ Telt in de planning niet mee vanaf ${esc(mLong(ig.ym))}: ${esc(ig.why)}.</div>`:''}</td><td>${esc(r.cat)}</td><td>${esc(r.person||'Samen')}</td><td class="n">${E2(r.amount)}</td><td>${FREQ[r.freq]}</td><td>${mName(r.start)}</td><td>${r.end?mName(r.end):'<span class="muted">doorlopend</span>'}</td><td>${esc(r.day||'')}</td><td class="n" style="white-space:nowrap">${attBtn(r)}<button class="btn ghost sm" data-a="editRec" data-id="${r.id}">Bewerk</button><button class="btn ghost sm" data-a="delRec" data-id="${r.id}">✕</button></td></tr>`; };
   const tbl=k=>{ const rs=S.recurring.filter(r=>r.kind===k).sort((a,b)=>a.cat.localeCompare(b.cat)||(a.start<b.start?-1:1)); return rs.length?`<div class="tablewrap"><table class="sortable" data-sk="vast-${k}"><tr><th>Omschrijving</th><th>Categorie</th><th>Persoon</th><th class="n">Bedrag</th><th>Frequentie</th><th>Vanaf</th><th>Tot en met</th><th>Dag</th><th></th></tr>${rs.map(row).join('')}</table></div>`:'<p class="muted">Nog niets vastgelegd.</p>'; };
   const ev=calendarEvents();
-  return `<h1>Vast en terugkerend</h1><p class="sub">Vaste lasten die elke maand, elk kwartaal of elk jaar terugkomen.</p>${demoBanner()}
-
-  <div class="card"><div class="row"><h2 style="margin:0">Vaste inkomsten</h2><span class="spacer"></span><button class="btn sm" data-a="addRec" data-k="in">+ Vaste inkomst</button></div><div style="margin-top:10px">${tbl('in')}</div></div>
-  <div class="card"><div class="row"><h2 style="margin:0">Vaste lasten</h2><span class="spacer"></span><button class="btn sm" data-a="addRec" data-k="uit">+ Vaste last</button></div><div style="margin-top:10px">${tbl('uit')}</div></div>
-  <div class="card"><h2>Kalender: wijzigingen en aflopende verplichtingen (komende 12 maanden)</h2><div class="cal">${ev.length?ev.map(e=>`<div class="ev"><div class="dt">${e.yearOnly?e.ym.slice(0,4):mName(e.ym)}</div><div style="flex:1">${esc(e.txt)} <span class="badge ${e.badge==='loopt af'?'w':''}">${esc(e.badge)}</span></div><div class="n ${e.kind==='in'?'pos':''}">${E2(e.amt)}</div></div>`).join(''):'<p class="muted">Geen wijzigingen in de komende 12 maanden.</p>'}</div></div>`;
+  const isIn=kind==='in', evK=ev.filter(e=>isIn?e.kind==='in':e.kind!=='in');
+  return `<div class="row"><div><h1>${isIn?'Vaste inkomsten':'Vaste lasten'}</h1><p class="sub">${isIn?'Salaris, pensioen, AOW en andere inkomsten die terugkomen, elk met een begin- en einddatum. Ook eenmalige bedragen (zelfde begin en eind), zoals vakantiegeld of een uitkering.':'Vaste lasten die elke maand, elk kwartaal of elk jaar terugkomen. Vooral nodig voor lasten die in de toekomst beginnen, stoppen of veranderen.'}</p></div><span class="spacer"></span><button class="btn" data-a="addRec" data-k="${kind}">${isIn?'+ Vaste inkomst':'+ Vaste last'}</button></div>${demoBanner()}
+  <div class="card"><h2>${isIn?'Vaste inkomsten':'Vaste lasten'}</h2><div style="margin-top:10px">${tbl(kind)}</div></div>
+  <div class="card"><h2>Kalender: wijzigingen en aflopende ${isIn?'inkomsten':'verplichtingen'} (komende 12 maanden)</h2><div class="cal">${evK.length?evK.map(e=>`<div class="ev"><div class="dt">${e.yearOnly?e.ym.slice(0,4):mName(e.ym)}</div><div style="flex:1">${esc(e.txt)} <span class="badge ${e.badge==='loopt af'?'w':''}">${esc(e.badge)}</span></div><div class="n ${e.kind==='in'?'pos':''}">${E2(e.amt)}</div></div>`).join(''):'<p class="muted">Geen wijzigingen in de komende 12 maanden.</p>'}</div></div>`;
 }
 /* ============ Bijlagen bij investeringen en grote uitgaven ============ */
 const ATT_KINDS=['Offerte','Factuur','Garantie','Bon','Contract','Bevestiging','Jaaroverzicht','Afschrift','Loonstrook','Jaaropgave','Pensioenoverzicht','Overig'], ATT_MAX=15*1024*1024;
@@ -2754,20 +2762,22 @@ async function attView(a,mid){
 }
 function attDelAll(a){ for(const m of (a&&a.att)||[]) attDel(m.id).catch(()=>{}); }
 const rendSure = a => a.type==='deposito' && hasRate(a);
+let groteF='alles';
 function vInvesteringen(){
-  const today=todayStr(), c=ymI(curYm());
-  const inv=S.actuals.filter(a=>isInv(a)&&a.date<=today).sort((a,b)=>a.date<b.date?1:-1);
-  const fut=[...S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&a.date>today).map(a=>({t:'act',x:a,d:a.date})),
-             ...S.expected.filter(e=>e.kind==='uit'&&e.ym>=curYm()).map(e=>({t:'exp',x:e,d:lastDay(e.ym)}))].sort((p,q)=>p.d<q.d?-1:1);
-  const rows=inv.map(a=>{ const s=ymI(a.date.slice(0,7)), n=+a.months||1, done=Math.min(n,Math.max(0,c-s+1)), per=a.amount/n;
-    return `<tr><td>${esc(a.note||'')}<div class="small muted">${esc(a.cat)}${a.sub?' › '+esc(a.sub):''}</div></td><td>${dNl(a.date)}</td><td class="n">${E2(a.amount)}</td><td class="n">${n} mnd</td><td class="n">${E2(per)}</td><td class="n">${E(per*done)}</td><td class="n">${E(a.amount-per*done)}</td><td>${done>=n?'<span class="badge g">afgeschreven</span>':done===0?'<span class="badge">start later</span>':`<span class="badge">${done}/${n}</span>`}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button></td></tr>`; }).join('');
-  const frows=fut.map(({t,x,d})=>{ const how=t==='exp'?'<span class="badge">in één keer</span>':isInv(x)?`<span class="badge d">afschrijven ${x.months||1} mnd</span>`:'<span class="badge">in één keer</span>';
-    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td class="n" style="white-space:nowrap">${attBtn(x)}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; }).join('');
+  const today=todayStr(), c=ymI(curYm()), thr=+S.settings.threshold||0;
+  const L=[...S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&(isInv(a)||+a.amount>thr||a.date>today)).map(a=>({t:'act',x:a,d:a.date})),
+           ...S.expected.filter(e=>e.kind==='uit').map(e=>({t:'exp',x:e,d:lastDay(e.ym)}))];
+  const F=L.filter(o=>groteF==='alles'||(groteF==='toekomst'?o.d>today:o.d<=today)).sort((p,q)=>groteF==='verleden'?(p.d<q.d?1:-1):(p.d<q.d?-1:1));
+  const row=({t,x,d})=>{ const inv=t==='act'&&isInv(x), n=inv?(+x.months||1):1, s0=ymI(d.slice(0,7)), done=Math.min(n,Math.max(0,c-s0+1)), fut=d>today;
+    const how=n>1?`<span class="badge d">afschrijven ${n} mnd</span><div class="small muted">${E2(x.amount/n)} p/m</div>`:'<span class="badge">in één keer</span>';
+    const st=fut?'<span class="badge">gepland</span>':n>1?(done>=n?'<span class="badge g">afgeschreven</span>':`<span class="badge">${done}/${n}</span><div class="small muted">nog ${E(x.amount-x.amount/n*done)}</div>`):'<span class="badge g">betaald</span>';
+    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
   const thisM=sum(S.actuals.map(a=>deprIn(a,curYm())));
-  return `<div class="row"><div><h1>Grote uitgaven</h1><p class="sub">Aankopen en grote kosten, voor het verleden en de toekomst. Per uitgave kies je of hij in één keer meetelt of over een aantal maanden wordt verdeeld (afschrijven). Afschrijving deze maand: <b>${E2(thisM)}</b>.</p></div><span class="spacer"></span><button class="btn" data-a="addAct" data-k="uit">+ Grote uitgave</button></div>${demoBanner()}
-  <div class="card"><h2>Toekomstige grote uitgaven</h2>${fut.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-fut"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${frows}</table></div>`:'<p class="muted">Nog geen toekomstige grote uitgaven. Klik op "+ Grote uitgave" en kies een datum in de toekomst.</p>'}</div>
-  <div class="card"><h2>Alle investeringen</h2>${inv.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-inv"><tr><th>Omschrijving</th><th>Betaald op</th><th class="n">Bedrag</th><th class="n">Termijn</th><th class="n">Per maand</th><th class="n">Afgeschreven</th><th class="n">Resterend</th><th>Status</th><th></th></tr>${rows}</table></div>`:'<p class="muted">Nog geen investeringen.</p>'}
-  <p class="small muted" style="margin-top:8px">Een uitgave boven ${E(S.settings.threshold)} stelt de app voor om af te schrijven (grensbedrag bij Instellingen). Bij Bewerken kies je zelf de termijn, of 1 maand voor in één keer.</p></div>`;
+  const cnt=k=>L.filter(o=>k==='alles'||(k==='toekomst'?o.d>today:o.d<=today)).length;
+  return `<div class="row"><div><h1>Grote uitgaven</h1><p class="sub">Alle aankopen en grote kosten op één plek: verleden en toekomst. Per uitgave kies je of hij in één keer meetelt of wordt afgeschreven. Afschrijving deze maand: <b>${E2(thisM)}</b>.</p></div><span class="spacer"></span><button class="btn" data-a="addAct" data-k="uit">+ Grote uitgave</button></div>${demoBanner()}
+  <div class="card"><div class="row"><h2 style="margin:0">Grote uitgaven</h2><span class="spacer"></span><div class="toggle">${[['alles','Alles'],['toekomst','Gepland'],['verleden','Betaald']].map(([k,l])=>`<button data-a="groteF" data-v="${k}" class="${groteF===k?'on':''}">${l} (${cnt(k)})</button>`).join('')}</div></div>
+  ${F.length?`<div class="tablewrap" style="margin-top:10px"><table class="sortable" data-sk="grote-all"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th>Status</th><th></th></tr>${F.map(row).join('')}</table></div>`:'<p class="muted" style="margin-top:10px">Niets gevonden. Klik op "+ Grote uitgave" om er een toe te voegen.</p>'}
+  <p class="small muted" style="margin-top:8px">Hier staan alle losse uitgaven boven ${E(thr)} (grensbedrag bij Instellingen) en alles wat gepland staat. Kleinere losse uitgaven vind je bij Uitgaven → Per maand. In de planning telt een grote uitgave altijd volledig in de maand van betaling; afschrijven geldt voor Analyse en het Maandoverzicht.</p></div>`;
 }
 function expRendCard(){
   // 2026 tijdelijk overslaan: de saldi per 1 januari 2026 zijn niet volledig ingevuld. Vanaf 2027 begint het overzicht weer bij het lopende jaar.
@@ -2997,7 +3007,7 @@ function vPrognose(){
       ${(()=>{ const fut=S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&a.date>todayStr()).sort((a,b)=>a.date<b.date?-1:1);
         return fut.length?`<table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th class="n">Bedrag</th><th></th></tr>${fut.map(a=>`<tr><td>${dNl(a.date)}</td><td>${esc(a.note||a.cat)}${a.rep&&a.repYears?` <span class="badge" title="Terugkerende investering">elke ${a.repYears} jaar</span>`:''}</td><td class="n">${E(a.amount)}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Wijzig</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}" title="Verwijderen">✕</button></td></tr>`).join('')}</table>`:'<p class="muted">Nog geen toekomstige aankopen.</p>'; })()}
       <p class="small muted" style="margin-top:8px">Toekomstige aankopen voer je hier in of bij <a href="#investeringen">Investeringen</a>, met de datum waarop je verwacht te betalen. Ze tellen in de prognose volledig mee in dat jaar. Wijzigen of verwijderen kan hier of daar.</p></div>
-    <div class="card"><h2>Inkomsten per persoon (eerste jaar, ${curY()+1})</h2>${pr.rows[0]?`<table>${people.map(p=>`<tr><td>${esc(p)}</td><td class="n">${E(R((pr.rows[0].incByPerson[p]||0)/12,pr.rows[0]))} p/m</td></tr>`).join('')||'<tr><td class="muted">Geen vaste inkomsten</td></tr>'}</table>`:''}<p class="small muted">Toekomstige inkomsten per persoon voer je in bij Invoeren → Inkomsten → Verwachting, of bij Vast en terugkerend met een startmaand (bijv. pensioen of AOW).</p></div>
+    <div class="card"><h2>Inkomsten per persoon (eerste jaar, ${curY()+1})</h2>${pr.rows[0]?`<table>${people.map(p=>`<tr><td>${esc(p)}</td><td class="n">${E(R((pr.rows[0].incByPerson[p]||0)/12,pr.rows[0]))} p/m</td></tr>`).join('')||'<tr><td class="muted">Geen vaste inkomsten</td></tr>'}</table>`:''}<p class="small muted">Toekomstige inkomsten per persoon voer je in bij Inkomsten → Per maand → Verwachting, of bij Vaste lasten / Vaste inkomsten met een startmaand (bijv. pensioen of AOW).</p></div>
   </div>
   <div class="card"><h2>Aannames per jaar en uitkomst</h2><p class="small muted">Pas de percentages per jaar aan. Een leeg vakje gebruikt de standaardwaarde (inflatie ${cpiOn()?'<b>jouw persoonlijke inflatie</b> (grijs per jaar; zie Analyse). Je hypotheek en andere vaste bedragen stijgen daarbij niet mee':numIn(S.settings.infl)+'% uit Instellingen'}, rendement ${numIn(S.settings.rend)}%, inkomensgroei ${numIn(S.settings.growth)}%).</p>
   <div class="tablewrap"><table><tr><th>Jaar</th><th class="n">Inflatie %</th><th class="n">Rendement %</th><th class="n">Inkomensgroei %</th><th class="n">Begin</th><th class="n">Inkomsten</th><th class="n">Uitgaven</th><th class="n">Rendement</th><th class="n">Eind</th></tr>
@@ -3082,7 +3092,7 @@ function vInstellingen(){
       <button class="btn" data-a="saveSet">Opslaan</button></div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Personen</h2><p class="small muted" style="margin-top:0">Inkomen, pensioen en AOW vul je in bij Invoeren → Vast en terugkerend, met een begin- en einddatum. De geboortedatum gebruikt de app voor de AOW-datum (ter informatie en voor de belasting op een lijfrente-uitkering).</p>
+    <div class="card"><h2>Personen</h2><p class="small muted" style="margin-top:0">Inkomen, pensioen en AOW vul je in bij Uitgaven → Vaste lasten / Inkomsten → Vaste inkomsten, met een begin- en einddatum. De geboortedatum gebruikt de app voor de AOW-datum (ter informatie en voor de belasting op een lijfrente-uitkering).</p>
       ${S.settings.people.map(p=>{ const o=(S.settings.persons||{})[p]||{}; const pi=personInfo(p); return `<div class="catbox"><b>${esc(p)}</b>
         <div class="grid" style="grid-template-columns:minmax(0,220px);gap:10px;margin-top:8px">
           <div class="f" style="margin:0"><label>Geboortedatum</label><input class="pfield dnl" inputmode="numeric" placeholder="dd-mm-jjjj" data-p="${esc(p)}" data-k="birth" value="${esc(isoToNl(o.birth))}"></div>
@@ -3122,10 +3132,10 @@ const HELP={
  kort:['Planning – per maand',`<p>Je vermogen per maand, vanaf vandaag zo ver vooruit als je wilt. Grijze kolommen zijn <b>werkelijk</b> (saldi en Invoeren), witte kolommen zijn <b>verwachting</b>. Per maand en per jaar rekenen met <b>precies dezelfde methode</b>: twaalf maanden hier opgeteld = één jaar bij Per jaar.</p>
   <p><b>Per maand:</b> vermogen begin + inkomsten − uitgaven − grote uitgaven ± rendement = vermogen eind.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul>
-  <li><b>Inkomsten:</b> wat bij Vast en terugkerend / Planning → Inkomen staat, elk met zijn eigen begin- en einddatum (salaris, pensioen, AOW). De <b>inkomensgroei</b> uit Instellingen komt erbij vanaf volgend jaar, en bij een inkomen dat later begint (zoals pensioen) pas vanaf het jaar na de start. Lijfrente groeit niet mee (vast bedrag). Met de knop kun je ook rekenen met het gemiddelde van je werkelijke inkomsten.</li>
+  <li><b>Inkomsten:</b> wat bij Vaste lasten / Vaste inkomsten / Inkomsten → Vaste inkomsten staat, elk met zijn eigen begin- en einddatum (salaris, pensioen, AOW). De <b>inkomensgroei</b> uit Instellingen komt erbij vanaf volgend jaar, en bij een inkomen dat later begint (zoals pensioen) pas vanaf het jaar na de start. Lijfrente groeit niet mee (vast bedrag). Met de knop kun je ook rekenen met het gemiddelde van je werkelijke inkomsten.</li>
   <li><b>Uitgaven:</b> het gemiddelde van je werkelijke uitgaven over de laatste <b>{BN} maanden</b> (instelbaar bij Instellingen), zonder grote uitgaven en afschrijving.</li>
   <li><b>Inflatie:</b> dit jaar geen; vanaf 1 januari volgend jaar stijgen de uitgaven elk jaar met de inflatie (Instellingen, of je persoonlijke inflatie als die aan staat). Je hypotheek stijgt niet mee.</li>
-  <li><b>Vaste lasten die veranderen</b> (Invoeren → Vast en terugkerend): alleen het verschil met nu telt, vanaf de maand van de wijziging. Stopt een lening van €300, dan dalen je uitgaven vanaf die maand met €300.</li>
+  <li><b>Vaste lasten die veranderen</b> (Uitgaven → Vaste lasten / Inkomsten → Vaste inkomsten): alleen het verschil met nu telt, vanaf de maand van de wijziging. Stopt een lening van €300, dan dalen je uitgaven vanaf die maand met €300.</li>
   <li><b>Grote uitgaven:</b> tellen volledig mee in de maand van betaling (niet afgeschreven), want dan gaat het geld van je rekening.</li>
   <li><b>Rendement:</b> de eerste <b>{RY} jaar</b> per rekening: spaarrente en deposito-rente in de maand van uitkering (bij een spaarrekening met uitkering per jaar dus alles in die ene maand), met rente op rente, en het verwachte rendement per belegging. Daarna het percentage uit Instellingen over het hele vermogen.</li>
   <li><b>Werkelijke maanden:</b> <b>Rendement / rente</b> is per rekening berekend, net als bij Rendement → Tot nu (ontvangen rente, anders de berekende rente in de maand van uitkering; bij beleggingen, goud en crypto de waardeverandering min aan- en verkopen). <b>Niet verklaard</b> is wat er dan nog overblijft tussen je saldi en wat er is ingevoerd. Klik of tik op het bedrag (🔍): je ziet de saldi per rekening en controles op inkomsten, uitgaven, saldo-datums en verschuivingen tussen maanden.</li><li><b>Deze maand:</b> wat al betaald of ontvangen is plus wat er later deze maand nog gepland staat (bijvoorbeeld een grote uitgave op de 30e). Het eindvermogen is je saldo van nu min die geplande uitgaven, plus geplande inkomsten.</li></ul>
@@ -3135,7 +3145,7 @@ const HELP={
   <p class="ugp"><b>Uitgangspunten</b></p><ul>
   <li><b>Zelfde methode als Per maand:</b> elk jaar is de optelling van de twaalf maanden. De cijfers sluiten dus precies op elkaar aan.</li>
   <li><b>Start:</b> je vermogen van vandaag, plus de verwachte rest van dit jaar.</li>
-  <li><b>Inkomsten:</b> Planning → Inkomen, met de inkomensgroei vanaf volgend jaar (lijfrente groeit niet mee).</li>
+  <li><b>Inkomsten:</b> Inkomsten → Vaste inkomsten, met de inkomensgroei vanaf volgend jaar (lijfrente groeit niet mee).</li>
   <li><b>Uitgaven:</b> gemiddelde van de laatste <b>{BN} maanden</b> werkelijke uitgaven, met inflatie vanaf volgend jaar, plus of min veranderende vaste lasten, plus grote uitgaven in het jaar van betaling. De hypotheek stijgt niet mee met de inflatie.</li>
   <li><b>Rendement:</b> de eerste <b>{RY} jaar</b> per rekening (rente en verwacht rendement, zoals bij Rendement), daarna het percentage uit Instellingen over het vermogen aan het begin van het jaar.</li>
   <li><b>Persoonlijke inflatie:</b> staat het vinkje bij Analyse aan, dan stijgen je uitgaven met de inflatie-aanname plus jouw afwijking van het landelijk gemiddelde; die afwijking neemt in 4 jaar af naar 0. Het grijze percentage in de tabel is jouw verwachte inflatie voor dat jaar; een zelf ingevuld percentage geldt voor alles in dat jaar.</li>
@@ -3152,21 +3162,21 @@ const HELP={
   <li>Elk inkomen telt van de begin- tot en met de einddatum die je invult: salaris tot je stopt, pensioen en AOW vanaf de ingangsdatum.</li>
   <li><b>Eenmalig bedrag</b> (soort "Overig"): telt alleen in die ene maand.</li>
   <li><b>Lijfrente</b> komt automatisch uit de lijfrenterekening (netto, geschat) en groeit niet mee.</li>
-  <li>Wat je <b>echt ontvangen</b> hebt, vul je in bij Invoeren → Per maand. Een verwachting die je daar voor één toekomstige maand invult, gaat vóór wat hier staat.</li></ul>
+  <li>Wat je <b>echt ontvangen</b> hebt, vul je in bij Uitgaven / Inkomsten → Per maand. Een verwachting die je daar voor één toekomstige maand invult, gaat vóór wat hier staat.</li></ul>
   <p>Telt mee in Planning (per maand, per jaar, vrij geld) en het Maandoverzicht.</p>`],
- invoer:['Invoeren – per maand',`<p>Hier vul je per maand je inkomsten en uitgaven in. Kies een maand in het verleden of in de toekomst.</p>
+ invoer:['Per maand',`<p>Hier vul je per maand je bedragen in (bij Uitgaven de uitgaven, bij Inkomsten de inkomsten). Kies een maand in het verleden of in de toekomst. Onderaan staan de losse bedragen van die maand, met Bewerk en ✕.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Verleden en deze maand:</b> wat je <b>werkelijk</b> hebt ontvangen en uitgegeven. Dit is de basis voor Analyse, je persoonlijke inflatie en het gemiddelde in de planning.</li>
-  <li><b>Toekomstige maanden, inkomsten:</b> staat automatisch op <b>Verwachting</b>. Een bedrag dat je hier invult, gaat in de planning vóór wat bij Inkomen staat. Met "Wijziging geldt ook voor alle maanden hierna" geldt het ook voor latere maanden.</li>
-  <li><b>Toekomstige uitgaven:</b> de planning rekent met je gemiddelde. Een losse grote uitgave in de toekomst zet je bij <b>Grote uitgaven</b>; een vaste last die verandert bij <b>Vast en terugkerend</b>.</li>
+  <li><b>Toekomstige maanden, inkomsten:</b> staat automatisch op <b>Verwachting</b>. Een bedrag dat je hier invult, gaat in de planning vóór wat bij Vaste inkomsten staat. Met "Wijziging geldt ook voor alle maanden hierna" geldt het ook voor latere maanden.</li>
+  <li><b>Toekomstige uitgaven:</b> de planning rekent met je gemiddelde. Een losse grote uitgave in de toekomst zet je bij <b>Grote uitgaven</b>; een vaste last die verandert bij <b>Vaste lasten</b>.</li>
   <li>Per categorie het totaal, of de subcategorieën (dan rekent de app het totaal uit).</li>
   <li><b>Jaaroverzicht:</b> alle maanden van een jaar naast elkaar, handig om snel bij te werken.</li></ul>`],
- vast:['Vast en terugkerend',`<p>Vaste lasten en inkomsten die elke maand, elk kwartaal of elk jaar terugkomen.</p>
+ vast:['Vaste lasten en inkomsten',`<p>Vaste lasten (bij Uitgaven) en vaste inkomsten (bij Inkomsten) die elke maand, elk kwartaal of elk jaar terugkomen, elk met een begin- en einddatum.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li>Je huidige vaste lasten zitten al in je werkelijke uitgaven, en dus in het gemiddelde van de planning. Je hoeft ze hier niet allemaal in te vullen.</li>
   <li>Gebruik deze pagina voor vaste lasten die in de toekomst <b>stoppen, beginnen of veranderen</b>: een lening met einddatum, een premie die stopt, een nieuwe verzekering.</li>
   <li>De app telt alleen het <b>verschil met nu</b>, vanaf de maand van de wijziging. Een vaste last die gewoon doorloopt verandert niets, dus er telt niets dubbel.</li>
   <li>Vanaf volgend jaar stijgt het verschil mee met de inflatie (behalve de hypotheek).</li></ul>
   <p><i>Voorbeeld:</i> uitgaven €3.000 per maand, inclusief €1.000 hypotheek die eind 2030 stopt → tot 2030 €3.000, vanaf 2031 €2.000 per maand (plus inflatie).</p>`],
- investeringen:['Grote uitgaven',`<p>Aankopen en grote kosten, in het verleden en de toekomst, op één plek. Investeringen zijn ook grote uitgaven.</p>
+ investeringen:['Grote uitgaven',`<p>Alle aankopen en grote kosten, betaald en gepland, in één lijst. Met de knoppen <b>Alles / Gepland / Betaald</b> filter je; klik op een kolomkop om te sorteren. Elke regel heeft Bewerk en ✕.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Planning en Vrij geld:</b> een grote uitgave telt volledig mee in de maand van betaling, want dan gaat het geld van je rekening.</li>
   <li><b>Analyse en Maandoverzicht:</b> kies per uitgave <b>in één keer</b> (bijvoorbeeld een vakantie) of <b>afschrijven</b> over een aantal maanden (bijvoorbeeld een keuken over 120 maanden = 1/120 per maand). Zo vertekent één grote aankoop je maanduitgaven niet.</li>
   <li>Grote uitgaven tellen <b>niet</b> mee in het gemiddelde van de planning; anders zouden ze dubbel tellen.</li>
@@ -3174,7 +3184,7 @@ const HELP={
   <li><b>Bijlagen (📎):</b> foto's of pdf's van offertes, facturen en garantiebewijzen, versleuteld opgeslagen. Maximaal 15 MB per bestand.</li></ul>
   <p><i>Voorbeeld:</i> een vloer van €15.000 over 15 jaar = €83 per maand in Analyse; in de planning de volle €15.000 in de maand van betaling.</p>`],
  maand:['Maandoverzicht',`<p>Eén maand in detail: verwachte en werkelijke bedragen naast elkaar. Ze worden nooit bij elkaar opgeteld.</p>
-  <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Verwacht:</b> uit Inkomen, Vast en terugkerend en verwachtingen bij Invoeren.</li><li><b>Werkelijk:</b> uit Invoeren → Per maand.</li><li>Grote uitgaven die je afschrijft staan als aparte regel "Afschrijving".</li></ul>`],
+  <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Verwacht:</b> uit Inkomen, Vaste lasten / Vaste inkomsten en verwachtingen bij Invoeren.</li><li><b>Werkelijk:</b> uit Uitgaven / Inkomsten → Per maand.</li><li>Grote uitgaven die je afschrijft staan als aparte regel "Afschrijving".</li></ul>`],
  instellingen:['Instellingen',`<p>Categorieën en hoofdgroepen, standaardaannames, personen en je gegevens. Kies bovenaan een onderdeel.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Inflatie, rendement en inkomensgroei:</b> gelden voor alle jaren, tenzij je bij Planning → Per jaar een jaar aanpast.</li>
   <li><b>Gemiddelde van … maanden</b> (nu {BN}): de basis voor de uitgaven in de planning.</li>
@@ -3199,12 +3209,13 @@ const HELP={
   <ul><li><b>Categorieën koppelen:</b> de app stelt per categorie een CBS-categorie voor; je kunt dat aanpassen of een eigen percentage invullen.</li><li><b>Hypotheek:</b> telt niet mee (het CBS ziet een koopwoning als investering) en blijft in de planning per jaar gelijk.</li><li><b>Investeringen:</b> een auto telt mee met de afschrijving per maand (aanschaf van voertuigen); andere investeringen standaard niet.</li><li><b>Maandcijfer:</b> het CBS meet de inflatie per maand: de prijzen van die maand vergeleken met dezelfde maand een jaar eerder (oktober tegenover oktober). De app gebruikt het gemiddelde van de laatste 12 maandcijfers, net als het CBS voor een heel jaar.</li><li><b>Lange termijn (30 jaar):</b> de inflatie-aanname uit Instellingen plus jouw afwijking van het landelijk gemiddelde (over 10 jaar, maximaal 1,5 procentpunt). Die afwijking telt volgend jaar volledig en neemt daarna elk jaar met een kwart af; vanaf het 5e jaar telt alleen de aanname. Reden: prijsschokken (zoals energie in 2022) houden niet aan en jullie uitgavenpatroon verandert. Het eerste jaar ligt bovendien tussen je huidige inflatie en die waarde in.</li></ul>`]
 };
 function helpFill(t){ return String(t).replace(/\{BN\}/g,baseN()).replace(/\{RY\}/g,S.settings.rendYears??3); }
+function helpKey(v){ return {uitmaand:'invoer',inmaand:'invoer',vastuit:'vast',vastin:'vast'}[v]||v; }
 function helpModal(){
-  const h=HELP[view]; if(!h) return;
+  const h=HELP[helpKey(view)]; if(!h) return;
   $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal helpm"><h3>${esc(h[0])} – uitleg</h3><div class="helptxt">${helpFill(h[1])}</div><div class="actions"><button class="btn" id="hClose">Sluiten</button></div></div></div>`;
   $('#hClose').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
 }
-function addHelpBtn(){ const h1=document.querySelector('#main h1'); if(h1 && HELP[view] && !h1.querySelector('.helpbtn')) h1.insertAdjacentHTML('beforeend',' <button class="helpbtn" data-a="help" title="Uitleg bij deze pagina" aria-label="Uitleg">?</button>'); }
+function addHelpBtn(){ const h1=document.querySelector('#main h1'); if(h1 && HELP[helpKey(view)] && !h1.querySelector('.helpbtn')) h1.insertAdjacentHTML('beforeend',' <button class="helpbtn" data-a="help" title="Uitleg bij deze pagina" aria-label="Uitleg">?</button>'); }
 /* Tabellen sorteren door op een kolomkop te klikken (blijft bewaard tot je de app sluit) */
 const SORTS={};
 const MONKEY={jan:1,feb:2,mrt:3,maa:3,apr:4,mei:5,jun:6,jul:7,aug:8,sep:9,okt:10,nov:11,dec:12};
@@ -3235,11 +3246,12 @@ function applySortables(){
 function render(){
   _cpiMemo=null; _cpiRowsMemo=null; _lfMemo=null; _peMemo=null;
   view=(location.hash.slice(1)||'overzicht');
+  if(view==='invoer'||view==='invoeren') view=invKind==='in'?'inmaand':'uitmaand'; if(view==='vast') view='vastuit';
   { const g=NAV.find(n=>n[0]===view&&n[2].length>1); if(g) view=lastSub[g[0]]||g[2][0]; }
   if(!VIEWS.some(v=>v[0]===view)) view='overzicht';
   { const g=navOf(view); if(g) lastSub[g[0]]=view; }
   renderNav();
-  const fn={kort:vKort,inkomen:vInkomen,vrij:vVrij,analyse:vAnalyse,invoer:vInvoer,overzicht:vOverzicht,rekeningen:vRekeningen,maand:vMaand,vast:vVast,investeringen:vInvesteringen,rendement:vRendement,prognose:vPrognose,instellingen:vInstellingen}[view];
+  const fn={kort:vKort,inkomen:vInkomen,vrij:vVrij,analyse:vAnalyse,uitmaand:()=>{ invKind='uit'; return vInvoer(); },inmaand:()=>{ invKind='in'; return vInvoer(); },overzicht:vOverzicht,rekeningen:vRekeningen,maand:vMaand,vastuit:()=>vVast('uit'),vastin:()=>vVast('in'),investeringen:vInvesteringen,rendement:vRendement,prognose:vPrognose,instellingen:vInstellingen}[view];
   const grp=navOf(view);
   $('#main').innerHTML=(grp&&grp[2].length>1?`<div class="toggle subtabs" style="margin:0 0 14px;flex-wrap:wrap">${grp[2].map(v=>`<a href="#${v}" class="${v===view?'on':''}" style="padding:7px 14px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;${v===view?'background:#fff;color:var(--b800);box-shadow:0 1px 2px rgba(0,0,0,.08)':'color:var(--muted)'}">${SUBNAME[v]}</a>`).join('')}</div>`:'')+fn();
   addHelpBtn(); addCardHelp(); applySortables();
@@ -3310,12 +3322,13 @@ document.addEventListener('click',e=>{
     case 'anFocus': anFocus=(b.dataset.cat&&anFocus!==b.dataset.cat)?b.dataset.cat:null; keepScroll(); break;
     case 'mPrev': selYm=iYm(ymI(selYm||curYm())-1); render(); break;
     case 'mNext': selYm=iYm(ymI(selYm||curYm())+1); render(); break;
-    case 'addAct': actualForm(k,null,view==='maand'?selYm:view==='invoer'?invYm():null); break;
+    case 'addAct': actualForm(k,null,view==='maand'?selYm:(view==='uitmaand'||view==='inmaand')?invYm():null); break;
     case 'editAct': { const x=S.actuals.find(z=>z.id===id); actualForm(x.kind,x); break; }
     case 'delAct': { const x=S.actuals.find(z=>z.id===id); confirmBox('Dit bedrag wordt verwijderd.'+((x&&x.att&&x.att.length)?` De ${x.att.length===1?'bijlage wordt':x.att.length+' bijlagen worden'} ook verwijderd.`:''),()=>{ attDelAll(x); S.actuals=S.actuals.filter(z=>z.id!==id); }); break; }
     case 'att': attModal(id); break;
     case 'todo': todoGo(b.dataset.i); break;
     case 'unx': unxModal(b.dataset.ym); break;
+    case 'groteF': groteF=b.dataset.v; keepScroll(); break;
     case 'ldirChoose': ldirChoose(); break;
     case 'ldirGrant': ldirGrant(); break;
     case 'ldirSync': lfsSyncAll(); break;
@@ -3339,7 +3352,7 @@ document.addEventListener('click',e=>{
     case 'kortInc': kortInc=b.dataset.v; keepScroll(); break;
     case 'incOnce': onceForm(b.dataset.p||''); break;
     case 'incAdd': recurringForm('in',null,{person:b.dataset.p||'',cat:'Salaris'}); break;
-    case 'incClear': confirmBox('Alle <b>verwachte</b> inkomsten voor de toekomst bij Invoeren worden gewist (jaaroverzicht en losse verwachtingen). Daarna tellen alleen nog de inkomsten op de pagina Planning → Inkomen. Werkelijk ontvangen bedragen blijven staan.',()=>{ const c=curYm(); S.incPlan=S.incPlan.filter(p=>p.only? p.from<c : false); S.expected=S.expected.filter(e=>!(e.kind==='in'&&e.ym>=c)); },'Wissen'); break;
+    case 'incClear': confirmBox('Alle <b>verwachte</b> inkomsten voor de toekomst bij Invoeren worden gewist (jaaroverzicht en losse verwachtingen). Daarna tellen alleen nog de inkomsten op de pagina Inkomsten → Vaste inkomsten. Werkelijk ontvangen bedragen blijven staan.',()=>{ const c=curYm(); S.incPlan=S.incPlan.filter(p=>p.only? p.from<c : false); S.expected=S.expected.filter(e=>!(e.kind==='in'&&e.ym>=c)); },'Wissen'); break;
     case 'editRec': { const r=S.recurring.find(z=>z.id===id); recurringForm(r.kind,r); break; }
     case 'delRec': { const x=S.recurring.find(z=>z.id===id); confirmBox('Deze vaste post wordt verwijderd, ook voor de maanden in het verleden. Wil je hem alleen laten stoppen? Vul dan bij Bewerken een laatste termijn in.'+((x&&x.att&&x.att.length)?' De bijlagen worden ook verwijderd.':''),()=>{ attDelAll(x); S.recurring=S.recurring.filter(z=>z.id!==id); }); break; }
     case 'addPlan': plannedForm(); break;
