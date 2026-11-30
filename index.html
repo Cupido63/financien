@@ -901,9 +901,9 @@ let _peMemo=null;
 function planInc(ym){
   const y=+ym.slice(0,4), g=groFor(y), L=[]; let inc=0;
   if(kortInc==='hist'){ const h=histAvg('in').avg*g; inc+=h; L.push({txt:'Gemiddelde inkomsten'+(g!==1?' (met groei)':''),amt:h}); for(const x of lfIncome(ym)){ inc+=x.v; L.push({txt:'Lijfrente ('+x.p+')',amt:x.v}); } return {inc,incL:L}; }
-  const o=expIncome(ym);
+  const o=expIncome(ym,true);
   for(const [c,subs] of Object.entries(o)) for(const [sb,v] of Object.entries(subs)){ const a=c==='Lijfrente'?v:v*g; inc+=a; if(Math.abs(a)>=0.5) L.push({txt:c+(sb?' ('+sb+')':''),amt:a}); }
-  for(const r of S.recurring) if(r.kind==='in' && isOnceRec(r) && r.start===ym){ inc-=r.amount*g; L.push({txt:r.name+' (incidenteel, zie hieronder)',amt:-r.amount*g}); }
+  for(const r of S.recurring) if(r.kind==='in' && isOnceRec(r) && r.start===ym){ const a=r.amount*g/groFor(+r.start.slice(0,4)); inc-=a; L.push({txt:r.name+' (incidenteel, zie hieronder)',amt:-a}); }
   for(const e of S.expected) if(e.kind==='in' && e.ym===ym){ inc-=e.amount*g; L.push({txt:(e.note||e.cat)+' (incidenteel, zie hieronder)',amt:-e.amount*g}); }
   return {inc,incL:L};
 }
@@ -936,7 +936,7 @@ function prognosis(){
   for(let y=cy+1;y<=cy+30;y++){
     const p=yp(y); infF*=1+p.infl/100; groF*=1+p.growth/100;
     const incByCat={}, incByPerson={}, incByPC={}, decPC={}; let inc=0;
-    for(let m=1;m<=12;m++){ for(const [c,o] of Object.entries(expIncome(y+'-'+pad(m)))) for(const [sb,v] of Object.entries(o)){
+    for(let m=1;m<=12;m++){ for(const [c,o] of Object.entries(expIncome(y+'-'+pad(m),true))) for(const [sb,v] of Object.entries(o)){
       const amt=c==='Lijfrente'?v:v*groF; inc+=amt; incByCat[c]=(incByCat[c]||0)+amt; const pp=sb||'Samen (categorietotaal)'; incByPerson[pp]=(incByPerson[pp]||0)+amt; incByPC[pp+'|'+c]=(incByPC[pp+'|'+c]||0)+amt; if(m===12) decPC[pp+'|'+c]=(decPC[pp+'|'+c]||0)+amt; } }
     const inY=d=> d.slice(0,4)===String(y) && d>todayStr();
     const oneOff=sum(S.actuals.filter(a=>a.kind==='uit' && !a.grid && a.monthTotal==null && inY(a.date)).map(a=>+a.amount))
@@ -2103,7 +2103,7 @@ function applyAnSec(){
 }
 /* Instellingen in onderdelen */
 let setSec='alg';
-const SET_SECS=[['alg','Algemeen en aannames',/^algemeen/i],['pers','Personen en pensioen',/^personen/i],['cat','Categorieën',/categorie/i],['hg','Hoofdgroepen',/^hoofdgroepen/i],['data','Gegevens en back-up',/^gegevens/i]];
+const SET_SECS=[['alg','Algemeen en aannames',/^algemeen/i],['pers','Personen',/^personen/i],['cat','Categorieën',/categorie/i],['hg','Hoofdgroepen',/^hoofdgroepen/i],['data','Gegevens en back-up',/^gegevens/i]];
 function applySetSec(){
   const main=$('#main'); if(!main) return;
   main.querySelectorAll('.card').forEach(c=>{ const h=((c.querySelector('h2')||{}).textContent||'').trim(); const d=SET_SECS.find(x=>x[2].test(h)); if(d) c.style.display=d[0]===setSec?'':'none'; });
@@ -2183,7 +2183,7 @@ const CARD_HELP=[
  ['Goudprijs 24 karaat',['Huidige goudprijs per gram om de waarde van je goud bij te werken.','Goudonline.nl (zelf invullen of via de knop).','Waarde van je goudrekening.']],
  ['Vooruitblik renterekeningen',['Verwachte rente en saldo per renterekening.','Saldi, rente en verwachte inleg.','Verwacht rendement.']],
  ['Lijfrente en aanvullend pensioen',['Geblokkeerde lijfrenterekeningen met de verwachte uitkering per maand.','Saldo, (deposito)rente, startdatum, looptijd, uitkeringsrente en de belastingtarieven van 2026.','Netto-uitkering als inkomen in Planning → Inkomen, Planning per maand en Planning per jaar. Telt niet mee in vermogen of box 3.']],
- ['Personen en pensioen',['Geboortedatum, stopdatum en pensioendatum per persoon.','Wat je hier invult.','AOW-datum en inkomsten in de planning.']]
+ ['Personen',['Geboortedatum per persoon.','Wat je hier invult.','AOW-datum en inkomsten in de planning.']]
 ].sort((a,b)=>b[0].length-a[0].length);
 function cardHelpKey(title){ const t=String(title||'').trim().toLowerCase(); const h=CARD_HELP.find(([k])=>t.startsWith(k.toLowerCase())); return h?h[0]:null; }
 function addCardHelp(){
@@ -2201,7 +2201,7 @@ function cardHelpModal(k){ const h=CARD_HELP.find(x=>x[0]===k); if(!h) return; c
 const LF_TAX={grens:38883, aowLow:17.85, low:35.75, high:37.56, year:2026};
 let _lfMemo=null;
 const isLijf=a=>a&&a.type==='lijfrente';
-function lfStartOf(a){ if(isDateS(a.lfStart)) return a.lfStart; const p=a.lfPerson||S.settings.people[0]; const pi=personInfo(p); return pi.pension||''; }
+function lfStartOf(a){ if(isDateS(a.lfStart)) return a.lfStart; const p=a.lfPerson||S.settings.people[0]; const pi=personInfo(p); return ((S.settings.persons||{})[p]||{}).pension||pi.pension||''; }
 function lfCalc(a){
   _lfMemo ||= {}; if(_lfMemo[a.id]) return _lfMemo[a.id];
   const cur=currentOf(a.id), start=lfStartOf(a), n=Math.max(1,+a.lfMonths||60), ir=(+a.lfRate||0)/100/12;
@@ -2312,6 +2312,16 @@ function setGrid(ym,cat,sub,val,kind='uit'){
 }
 const looseSum=(ym,cat,kind='uit')=>sum(S.actuals.filter(a=>!a.grid&&a.kind===kind&&!isInv(a)&&a.date.slice(0,7)===ym&&a.cat===cat).map(a=>a.amount));
 /* Eigen verwachtingen voor inkomsten: geldt vanaf een maand (tot de volgende wijziging) of alleen voor één maand */
+/* Telt een vaste inkomst in de planning niet (meer) mee? Eerste toekomstige maand + reden */
+function recIgnored(r){
+  if(r.kind!=='in') return null; const c0=ymI(curYm()), s0=Math.max(c0,ymI(r.start)), e0=r.end?Math.min(ymI(r.end),c0+420):c0+420;
+  const p=r.person, stop=null, work=false;
+  for(let i=s0;i<=e0;i++){ const ym=iYm(i); if(!dueIn(r,ym)) continue;
+    if(work && stop && ym>=stop) return {ym,why:`stopdatum van ${p} bij Instellingen → Personen (${mLong(stop)}): salaris telt daarna niet meer mee`};
+    const t=planEff(r.cat,'',ym); if(t&&t.amount!=null) return {ym,why:`bij Invoeren → Inkomsten staat een verwachting voor ${r.cat} van ${E(t.amount)} (vanaf ${mLong(t.from)}); die gaat vóór deze vaste inkomst`};
+    if(p){ const u=planEff(r.cat,p,ym); if(u&&u.amount!=null) return {ym,why:`bij Invoeren → Inkomsten staat een verwachting voor ${r.cat} (${p}) van ${E(u.amount)} (vanaf ${mLong(u.from)}); die gaat vóór deze vaste inkomst`}; } }
+  return null;
+}
 function planEff(cat,sub,ym){
   let best=null; for(const p of S.incPlan){ if(p.cat!==cat||p.sub!==sub) continue;
     if(p.only){ if(p.from===ym) return p; continue; }
@@ -2334,16 +2344,17 @@ function aowInfo(birth){
   return null;
 }
 const ageTxt=mo=>Math.floor(mo/12)+' jaar'+(mo%12?' en '+(mo%12)+' maanden':'');
-function personInfo(p){ const o=(S.settings.persons||{})[p]||{}; const aow=aowInfo(o.birth); return {birth:o.birth||'', stop:o.stop||'', pension:o.pension||(aow?aow.date:''), pensionManual:!!o.pension, aow}; }
+function personInfo(p){ const o=(S.settings.persons||{})[p]||{}; const aow=aowInfo(o.birth); return {birth:o.birth||'', stop:'', pension:aow?aow.date:'', pensionManual:false, aow}; }
 const stopYm = d => !isDate(d) ? null : (d.slice(8)==='01' ? d.slice(0,7) : iYm(ymI(d.slice(0,7))+1));
-function expIncome(ym){ const r=expIncomeRaw(ym);
-  for(const p of S.settings.people){ const st=stopYm(((S.settings.persons||{})[p]||{}).stop); if(!st||ym<st) continue;
+function expIncome(ym,nowTerms){ const r=expIncomeRaw(ym,nowTerms);
+  if(false) for(const p of S.settings.people){ const st=stopYm(((S.settings.persons||{})[p]||{}).stop); if(!st||ym<st) continue;
     for(const c of (S.settings.workCats||[])) if(r[c] && r[c][p]!=null){ delete r[c][p]; if(!Object.keys(r[c]).length) delete r[c]; } }
   return r;
 }
-function expIncomeRaw(ym){
+function expIncomeRaw(ym,nowTerms){
   const r={}; const add=(c,sb,v)=>{ const o=(r[c] ||= {}); o[sb]=(o[sb]||0)+v; };
-  for(const x of S.recurring) if(x.kind==='in' && dueIn(x,ym)) add(x.cat,x.person||'Samen',+x.amount);
+  // nowTerms: een vaste inkomst die pas in een later jaar begint, is het bedrag van dát jaar (niet van nu): terugrekenen, zodat de inkomensgroei pas na het startjaar telt
+  for(const x of S.recurring) if(x.kind==='in' && dueIn(x,ym)) add(x.cat,x.person||'Samen',+x.amount/(nowTerms?groFor(+x.start.slice(0,4)):1));
   for(const e of S.expected) if(e.kind==='in' && e.ym===ym) add(e.cat,'Samen',+e.amount);
   if(!expIncomeRaw._noLf) for(const x of lfIncome(ym)) add('Lijfrente',x.p,x.v);
   for(const c of new Set(S.incPlan.map(p=>p.cat))){
@@ -2675,7 +2686,7 @@ function looseModal(kind,ym,cat){
   $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov'){ closeModal(); keepScroll(); } });
 }
 function vVast(){
-  const row=r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.cat)}</td><td>${esc(r.person||'Samen')}</td><td class="n">${E2(r.amount)}</td><td>${FREQ[r.freq]}</td><td>${mName(r.start)}</td><td>${r.end?mName(r.end):'<span class="muted">doorlopend</span>'}</td><td>${esc(r.day||'')}</td><td class="n" style="white-space:nowrap">${attBtn(r)}<button class="btn ghost sm" data-a="editRec" data-id="${r.id}">Bewerk</button><button class="btn ghost sm" data-a="delRec" data-id="${r.id}">✕</button></td></tr>`;
+  const row=r=>{ const ig=recIgnored(r); return `<tr><td>${esc(r.name)}${ig?`<div class="small" style="color:#b26b00;max-width:340px;white-space:normal">⚠ Telt in de planning niet mee vanaf ${esc(mLong(ig.ym))}: ${esc(ig.why)}.</div>`:''}</td><td>${esc(r.cat)}</td><td>${esc(r.person||'Samen')}</td><td class="n">${E2(r.amount)}</td><td>${FREQ[r.freq]}</td><td>${mName(r.start)}</td><td>${r.end?mName(r.end):'<span class="muted">doorlopend</span>'}</td><td>${esc(r.day||'')}</td><td class="n" style="white-space:nowrap">${attBtn(r)}<button class="btn ghost sm" data-a="editRec" data-id="${r.id}">Bewerk</button><button class="btn ghost sm" data-a="delRec" data-id="${r.id}">✕</button></td></tr>`; };
   const tbl=k=>{ const rs=S.recurring.filter(r=>r.kind===k).sort((a,b)=>a.cat.localeCompare(b.cat)||(a.start<b.start?-1:1)); return rs.length?`<div class="tablewrap"><table class="sortable" data-sk="vast-${k}"><tr><th>Omschrijving</th><th>Categorie</th><th>Persoon</th><th class="n">Bedrag</th><th>Frequentie</th><th>Vanaf</th><th>Tot en met</th><th>Dag</th><th></th></tr>${rs.map(row).join('')}</table></div>`:'<p class="muted">Nog niets vastgelegd.</p>'; };
   const ev=calendarEvents();
   return `<h1>Vast en terugkerend</h1><p class="sub">Vaste lasten die elke maand, elk kwartaal of elk jaar terugkomen.</p>${demoBanner()}
@@ -3071,18 +3082,15 @@ function vInstellingen(){
       <button class="btn" data-a="saveSet">Opslaan</button></div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Personen en pensioen</h2>
+    <div class="card"><h2>Personen</h2><p class="small muted" style="margin-top:0">Inkomen, pensioen en AOW vul je in bij Invoeren → Vast en terugkerend, met een begin- en einddatum. De geboortedatum gebruikt de app voor de AOW-datum (ter informatie en voor de belasting op een lijfrente-uitkering).</p>
       ${S.settings.people.map(p=>{ const o=(S.settings.persons||{})[p]||{}; const pi=personInfo(p); return `<div class="catbox"><b>${esc(p)}</b>
-        <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px">
+        <div class="grid" style="grid-template-columns:minmax(0,220px);gap:10px;margin-top:8px">
           <div class="f" style="margin:0"><label>Geboortedatum</label><input class="pfield dnl" inputmode="numeric" placeholder="dd-mm-jjjj" data-p="${esc(p)}" data-k="birth" value="${esc(isoToNl(o.birth))}"></div>
-          <div class="f" style="margin:0"><label>Stopt met werken op</label><input class="pfield dnl" inputmode="numeric" placeholder="dd-mm-jjjj" data-p="${esc(p)}" data-k="stop" value="${esc(isoToNl(o.stop))}"></div>
-          <div class="f" style="margin:0"><label>Pensioen gaat in op</label><input class="pfield dnl" inputmode="numeric" placeholder="dd-mm-jjjj" data-p="${esc(p)}" data-k="pension" value="${esc(isoToNl(o.pension))}"></div>
         </div>
         <div class="small" style="margin-top:6px">${pi.aow?`AOW-datum: <b>${dNl(pi.aow.date)}</b> (AOW-leeftijd ${ageTxt(pi.aow.months)}${pi.aow.fixed?', wettelijk vastgesteld':', <span style="color:var(--warn)">nog niet vastgesteld, aanname</span>'})`:'<span class="muted">Vul de geboortedatum in om de AOW-datum te berekenen.</span>'}${o.pension?'':' · laat "Pensioen gaat in op" leeg als je pensioen op de AOW-datum ingaat'}</div></div>`; }).join('')}
       <div class="f"><label>AOW-leeftijd voor jaren na ${AOW_FIXED_TO} (nog niet vastgesteld)</label><select id="aowLater">${[3,6,9,12,15,18].map(m=>`<option value="${m}" ${+S.settings.aowLater===m?'selected':''}>${ageTxt(804+m-0)}</option>`).join('')}</select>
         <div class="help">Tot en met ${AOW_FIXED_TO} is de AOW-leeftijd wettelijk vastgesteld op 67 jaar en 3 maanden. Daarna hangt hij af van de levensverwachting en kan hij alleen gelijk blijven of stijgen.</div></div>
-      <div class="f"><label>Inkomen uit werk (stopt op de stopdatum)</label><div class="row" style="gap:6px 16px">${S.incCats.map(c=>`<label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" class="workcat" value="${esc(c)}" ${(S.settings.workCats||[]).includes(c)?'checked':''}> ${esc(c)}</label>`).join('')}</div>
-        <div class="help">Vanaf de stopdatum telt de prognose deze inkomsten voor die persoon niet meer mee, ook als ze bij Vast en terugkerend doorlopen. Stopt iemand halverwege een maand, dan telt die maand nog volledig mee.</div></div></div>
+</div>
     <div class="card"><h2>Hoe werken categorieën?</h2>
       <p class="small">Uitgaven delen je in <b>categorieën</b> in, met eventueel <b>subcategorieën</b> eronder. Bij Invoeren vul je per categorie het totaal in, of de subcategorieën afzonderlijk.</p>
       <p class="small">Een <b>naam wijzigen</b> doe je door in het vakje te typen. Bedragen die je al had ingevoerd verhuizen automatisch mee naar de nieuwe naam.</p>
@@ -3114,7 +3122,7 @@ const HELP={
  kort:['Planning – per maand',`<p>Je vermogen per maand, vanaf vandaag zo ver vooruit als je wilt. Grijze kolommen zijn <b>werkelijk</b> (saldi en Invoeren), witte kolommen zijn <b>verwachting</b>. Per maand en per jaar rekenen met <b>precies dezelfde methode</b>: twaalf maanden hier opgeteld = één jaar bij Per jaar.</p>
   <p><b>Per maand:</b> vermogen begin + inkomsten − uitgaven − grote uitgaven ± rendement = vermogen eind.</p>
   <p class="ugp"><b>Uitgangspunten</b></p><ul>
-  <li><b>Inkomsten:</b> wat bij Planning → Inkomen staat (salaris tot de stopdatum, pensioen en AOW vanaf de ingangsdatum). Vanaf volgend jaar komt de <b>inkomensgroei</b> uit Instellingen erbij. Lijfrente groeit niet mee (vast bedrag). Met de knop kun je ook rekenen met het gemiddelde van je werkelijke inkomsten.</li>
+  <li><b>Inkomsten:</b> wat bij Vast en terugkerend / Planning → Inkomen staat, elk met zijn eigen begin- en einddatum (salaris, pensioen, AOW). De <b>inkomensgroei</b> uit Instellingen komt erbij vanaf volgend jaar, en bij een inkomen dat later begint (zoals pensioen) pas vanaf het jaar na de start. Lijfrente groeit niet mee (vast bedrag). Met de knop kun je ook rekenen met het gemiddelde van je werkelijke inkomsten.</li>
   <li><b>Uitgaven:</b> het gemiddelde van je werkelijke uitgaven over de laatste <b>{BN} maanden</b> (instelbaar bij Instellingen), zonder grote uitgaven en afschrijving.</li>
   <li><b>Inflatie:</b> dit jaar geen; vanaf 1 januari volgend jaar stijgen de uitgaven elk jaar met de inflatie (Instellingen, of je persoonlijke inflatie als die aan staat). Je hypotheek stijgt niet mee.</li>
   <li><b>Vaste lasten die veranderen</b> (Invoeren → Vast en terugkerend): alleen het verschil met nu telt, vanaf de maand van de wijziging. Stopt een lening van €300, dan dalen je uitgaven vanaf die maand met €300.</li>
@@ -3140,8 +3148,8 @@ const HELP={
   <li>Met het vinkje <b>Inkomsten en uitgaven meetellen</b> uit zie je alleen wat de deposito's en grote uitgaven doen.</li></ul>
   <p><i>Voorbeeld:</i> nu €44.000 vrij; in april komt €50.000 vrij (+ €1.225 rente) → €95.225; in juni een auto van €35.000 → €60.225.</p>`],
  inkomen:['Inkomen',`<p>Eén plek voor al jullie toekomstige netto inkomsten: per persoon het bedrag per maand, <b>vanaf</b> en <b>tot en met</b> wanneer.</p>
-  <p class="ugp"><b>Uitgangspunten</b></p><ul><li>Bedragen zijn <b>netto en in euro's van nu</b>. De inkomensgroei uit Instellingen komt er in de planning vanaf volgend jaar bij.</li>
-  <li>Salaris loopt tot en met de stopdatum; pensioen en AOW vanaf de ingangsdatum (AOW-datum uit de geboortedatum).</li>
+  <p class="ugp"><b>Uitgangspunten</b></p><ul><li>Bedragen zijn <b>netto</b>, zoals je ze krijgt op de startdatum. De inkomensgroei uit Instellingen komt er pas bij vanaf het jaar ná de start. <i>Voorbeeld:</i> pensioen € 2.942 vanaf januari 2027 telt in 2027 als € 2.942 en in 2028 als € 2.942 + groei. Een salaris dat nu al loopt, groeit vanaf volgend jaar.</li>
+  <li>Elk inkomen telt van de begin- tot en met de einddatum die je invult: salaris tot je stopt, pensioen en AOW vanaf de ingangsdatum.</li>
   <li><b>Eenmalig bedrag</b> (soort "Overig"): telt alleen in die ene maand.</li>
   <li><b>Lijfrente</b> komt automatisch uit de lijfrenterekening (netto, geschat) en groeit niet mee.</li>
   <li>Wat je <b>echt ontvangen</b> hebt, vul je in bij Invoeren → Per maand. Een verwachting die je daar voor één toekomstige maand invult, gaat vóór wat hier staat.</li></ul>
