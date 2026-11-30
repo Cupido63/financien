@@ -1015,6 +1015,57 @@ function pastAccRet(ym){
     if(Math.abs(v)>=0.5) L.push({txt:accName(a),amt:v}); }
   return L;
 }
+/* Niet verklaard verschil uitzoeken: per rekening de saldi, en controles op inkomsten, uitgaven, saldo-datums en verschuiving tussen maanden */
+function monthIncExp(ym){ const inM=a=>a.date.slice(0,7)===ym; let inc=0, exp=0, inv=0, nIn=0, nEx=0;
+  for(const a of S.actuals){ if(!inM(a)) continue; if(a.kind==='in'){ inc+=+a.amount; nIn++; } else if(isInv(a)) inv+=+a.amount; else if(a.monthTotal==null||a.grid){ exp+=+a.amount; nEx++; } }
+  return {inc,exp,inv,nIn,nEx}; }
+function unxModal(ym){
+  const r=actualMonthRow(ym), from=ym+'-01', to=iYm(ymI(ym)+1)+'-01', prevYm=iYm(ymI(ym)-1), nextYm=iYm(ymI(ym)+1);
+  const rkBy={}; for(const x of r.rkL) rkBy[x.txt]=x.amt;
+  const sd=d=>d?dNl(d):'–';
+  const accRows=[]; let dV=0;
+  for(const a of S.accounts){ if(isLijf(a)) continue; if(a.start&&a.start>to) continue; if(a.closed&&a.closed<=from) continue;
+    const b=(a.start&&a.start>from)?null:valueAt(a.id,from), e=(a.closed&&a.closed<=to)?{value:0,date:a.closed}:valueAt(a.id,to);
+    const bv=b?b.value:0, ev=e?e.value:0, ch=ev-bv; if(!b&&!e) continue; dV+=ch;
+    const rk=rkBy[accName(a)]||0, ov=ch-rk, fl=[];
+    if(!e) fl.push('geen saldo'); else if(e.date<from && a.type!=='deposito' && !(a.type==='goud'&&a.gram)) fl.push('geen nieuw saldo deze maand');
+    if(!b && e && !(a.start&&a.start>=from)) fl.push('eerste saldo pas deze maand');
+    accRows.push({a,b,e,ch,rk,ov,fl}); }
+  const ie0=monthIncExp(ym), ie={...ie0,inc:r.inc+r.sI,exp:r.exp+r.sE,inv:r.sV}, net=ie.inc-ie.exp-ie.inv, un=r.un;
+  // controles
+  const C=[]; const ok=t=>C.push(`<li>✓ ${t}</li>`), warn=t=>C.push(`<li style="color:#b26b00">⚠ ${t}</li>`);
+  const expInc=sum(S.recurring.filter(x=>x.kind==='in'&&!isOnceRec(x)&&dueIn(x,ym)).map(x=>+x.amount));
+  if(!ie.nIn) warn(`Geen inkomsten ingevoerd${expInc?`; verwacht ongeveer ${E(expInc)}`:''}.`);
+  else if(expInc && ie.inc<expInc-50) warn(`Inkomsten ${E(ie.inc)} ingevoerd, ${E(expInc-ie.inc)} minder dan verwacht (${E(expInc)}).`);
+  else ok(`Inkomsten ingevoerd: ${E(ie.inc)}${expInc?` (verwacht ${E(expInc)})`:''}.`);
+  const others=[]; for(let i=1;i<=12;i++){ const m=monthIncExp(iYm(ymI(ym)-i)); if(m.nEx) others.push(m.exp); }
+  const avg=others.length?sum(others)/others.length:null;
+  if(!ie.nEx) warn(`Geen uitgaven ingevoerd${avg?`; normaal ongeveer ${E(avg)} per maand`:''}.`);
+  else if(avg && ie.exp<avg*0.7) warn(`Uitgaven ${E(ie.exp)} ingevoerd, ${E(avg-ie.exp)} minder dan gemiddeld (${E(avg)}). Ontbreekt er iets?`);
+  else if(avg && ie.exp>avg*1.4) warn(`Uitgaven ${E(ie.exp)} ingevoerd, ${E(ie.exp-avg)} meer dan gemiddeld (${E(avg)}). Staat er iets dubbel?`);
+  else ok(`Uitgaven ingevoerd: ${E(ie.exp)}${avg?` (gemiddeld ${E(avg)})`:''}.`);
+  const st=accRows.filter(x=>x.fl.length); if(st.length) warn(`Saldo's: ${st.map(x=>esc(accName(x.a))+' ('+x.fl.join(', ')+')').join('; ')}.`); else ok('Alle rekeningen hebben een saldo in deze maand.');
+  const nb=[prevYm,nextYm].filter(m=>m>=showFrom()+'-01'&&m<=curYm()).map(m=>({m,u:actualMonthRow(m).un}));
+  for(const n of nb){ if(Math.abs(un)>=100 && Math.sign(n.u)===-Math.sign(un) && Math.abs(un+n.u)<0.35*Math.max(Math.abs(un),Math.abs(n.u)))
+    warn(`${mLong(n.m)} heeft bijna het tegenovergestelde verschil (${(n.u<0?'−':'+')+E(Math.abs(n.u))}). Dan is het waarschijnlijk een verschuiving: een saldo is ingevuld vóór of na een grote betaling of het salaris. Samen is het maar ${(un+n.u<0?'−':'+')+E(Math.abs(un+n.u))}.`); }
+  if(ie.inv) ok(`Grote uitgaven: ${E(ie.inv)}. Controleer of de datum klopt met het moment van betalen.`);
+  const big=accRows.filter(x=>Math.abs(x.ov)>=Math.max(500,Math.abs(un)*0.5)).sort((x,y)=>Math.abs(y.ov)-Math.abs(x.ov));
+  const tr=x=>`<tr><td>${esc(accName(x.a))}${x.fl.length?`<div class="small" style="color:#b26b00">${x.fl.join(', ')}</div>`:''}</td><td class="n small">${x.b?E(x.b.value)+'<div class="muted">'+sd(x.b.date)+'</div>':'–'}</td><td class="n small">${x.e?E(x.e.value)+'<div class="muted">'+sd(x.e.date)+'</div>':'–'}</td><td class="n">${(x.ch<0?'−':'+')+E(Math.abs(x.ch))}</td><td class="n muted">${Math.abs(x.rk)>=1?(x.rk<0?'−':'+')+E(Math.abs(x.rk)):''}</td><td class="n" style="white-space:nowrap">${x.fl.length&&x.a.type!=='deposito'?`<button class="btn ghost sm" data-a="meas" data-id="${x.a.id}" data-date="${lastDay(ym)}">Saldo</button>`:''}</td></tr>`;
+  const sg=v=>(v<0?'−':'+')+E(Math.abs(v));
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:760px"><h3>Verschil in ${esc(mLong(ym))} uitzoeken</h3>
+  <table style="margin-bottom:10px"><tr><td>Verandering van al je saldi samen</td><td class="n">${sg(dV)}</td></tr>
+  <tr><td>− rente en koers</td><td class="n">${sg(-r.rk)}</td></tr>
+  <tr><td><b>= geld erin min geld eruit, volgens je saldi</b></td><td class="n"><b>${sg(dV-r.rk)}</b></td></tr>
+  <tr><td>Ingevoerd: inkomsten ${E(ie.inc)} − uitgaven ${E(ie.exp)}${ie.inv?` − grote uitgaven ${E(ie.inv)}`:''}</td><td class="n">${sg(net)}</td></tr>
+  <tr class="tot"><td>Niet verklaard</td><td class="n" style="color:#b26b00"><b>${sg(un)}</b></td></tr></table>
+  <p class="small muted" style="margin-top:0">${un>0?'Je saldi stegen méér dan je invoer verklaart: meestal ontbrekende of te lage <b>inkomsten</b>, of een saldo van de maand ervoor dat te laag of te oud is.':'Je saldi stegen minder (of daalden meer) dan je invoer verklaart: meestal ontbrekende of te lage <b>uitgaven</b>, of een saldo dat te vroeg is ingevuld.'}</p>
+  <h3 style="font-size:15px;margin:14px 0 6px">Controles</h3><ul style="margin:0 0 10px;padding-left:18px;line-height:1.6">${C.join('')}</ul>
+  ${big.length?`<p class="small">Grootste beweging buiten rente: ${big.slice(0,3).map(x=>'<b>'+esc(accName(x.a))+'</b> '+sg(x.ov)).join(', ')}. Overboekingen tussen eigen rekeningen vallen tegen elkaar weg; alleen wat er netto bij- of afkomt telt.</p>`:''}
+  <details><summary style="cursor:pointer;font-weight:600">Saldi per rekening</summary><div class="tablewrap"><table><tr><th>Rekening</th><th class="n">Eind ${esc(mName(prevYm))}</th><th class="n">Eind ${esc(mName(ym))}</th><th class="n">Verandering</th><th class="n">Rente/koers</th><th></th></tr>${accRows.map(tr).join('')}</table></div></details>
+  <div class="actions"><button class="btn sec" id="unxInv">Naar Invoeren ${esc(mName(ym))}</button><span class="spacer"></span><button class="btn" id="unxClose">Sluiten</button></div></div></div>`;
+  $('#unxClose').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+  $('#unxInv').onclick=()=>{ closeModal(); gridYm=ym; invView='maand'; invKind=ie.nIn?'uit':'in'; invMode=null; if(location.hash==='#invoer') render(); else location.hash='#invoer'; };
+}
 /* Mogelijke oorzaken van een niet verklaard verschil in een voorbije maand */
 function unexplHints(ym,u){
   const H=[], st=monthStatus(ym), to=iYm(ymI(ym)+1)+'-01';
@@ -1722,7 +1773,7 @@ function kortTableHtml(){
     ${tr('− Incidentele uitgaven',r=>cell(r.sE,-1,r.expI))}
     ${tr('− Investeringen',r=>cell(r.sV,-1,r.inv))}
     ${tr('± Rendement / rente',r=>{ const v=r.past?r.rk:r.ret, L=r.past?r.rkL:r.retL; return `<td class="n ${v<-0.5?'neg':v>0.5?'pos':''}" ${L&&L.length?`title="${tip(L)}" style="cursor:help;text-decoration:underline dotted"`:''}>${Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):''}</td>`; })}
-    ${rows.some(r=>r.past)?tr('± Niet verklaard',r=>r.past&&Math.abs(r.un)>=1?`<td class="n" style="color:${Math.abs(r.un)>=50?'#b26b00':'var(--muted)'};${r.unH.length?'cursor:help;text-decoration:underline dotted':''}" ${r.unH.length?`title="${esc('Verschil tussen je saldi en wat er is ingevoerd, na rente en koers.\nMogelijke oorzaken:\n• '+r.unH.join('\n• '))}"`:''}>${(r.un<0?'−':'+')+E(Math.abs(r.un))}</td>`:'<td></td>'):''}
+    ${rows.some(r=>r.past)?tr('± Niet verklaard',r=>r.past&&Math.abs(r.un)>=1?`<td class="n"><button class="btn ghost sm" data-a="unx" data-ym="${r.ym}" title="Klik om uit te zoeken waar dit verschil vandaan komt" style="padding:0 2px;font-weight:600;color:${Math.abs(r.un)>=50?'#b26b00':'var(--muted)'} !important;text-decoration:underline dotted">${(r.un<0?'−':'+')+E(Math.abs(r.un))} 🔍</button></td>`:'<td></td>'):''}
     ${tr('<b>Vermogen eind</b>',r=>`<td class="n"><b class="${r.end<0?'neg':''}">${E(r.end)}</b></td>`,'gtot')}
     ${tr('Waarvan vrij opneembaar',r=>`<td class="n ${r.vrij!=null&&r.vrij<0?'neg':''}">${r.vrij!=null?E(r.vrij):''}</td>`)}
     </tbody></table>`;
@@ -2625,7 +2676,7 @@ function looseModal(kind,ym,cat){
 }
 function vVast(){
   const row=r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.cat)}</td><td>${esc(r.person||'Samen')}</td><td class="n">${E2(r.amount)}</td><td>${FREQ[r.freq]}</td><td>${mName(r.start)}</td><td>${r.end?mName(r.end):'<span class="muted">doorlopend</span>'}</td><td>${esc(r.day||'')}</td><td class="n" style="white-space:nowrap">${attBtn(r)}<button class="btn ghost sm" data-a="editRec" data-id="${r.id}">Bewerk</button><button class="btn ghost sm" data-a="delRec" data-id="${r.id}">✕</button></td></tr>`;
-  const tbl=k=>{ const rs=S.recurring.filter(r=>r.kind===k).sort((a,b)=>a.cat.localeCompare(b.cat)||(a.start<b.start?-1:1)); return rs.length?`<div class="tablewrap"><table><tr><th>Omschrijving</th><th>Categorie</th><th>Persoon</th><th class="n">Bedrag</th><th>Frequentie</th><th>Vanaf</th><th>Tot en met</th><th>Dag</th><th></th></tr>${rs.map(row).join('')}</table></div>`:'<p class="muted">Nog niets vastgelegd.</p>'; };
+  const tbl=k=>{ const rs=S.recurring.filter(r=>r.kind===k).sort((a,b)=>a.cat.localeCompare(b.cat)||(a.start<b.start?-1:1)); return rs.length?`<div class="tablewrap"><table class="sortable" data-sk="vast-${k}"><tr><th>Omschrijving</th><th>Categorie</th><th>Persoon</th><th class="n">Bedrag</th><th>Frequentie</th><th>Vanaf</th><th>Tot en met</th><th>Dag</th><th></th></tr>${rs.map(row).join('')}</table></div>`:'<p class="muted">Nog niets vastgelegd.</p>'; };
   const ev=calendarEvents();
   return `<h1>Vast en terugkerend</h1><p class="sub">Vaste lasten die elke maand, elk kwartaal of elk jaar terugkomen.</p>${demoBanner()}
 
@@ -2703,8 +2754,8 @@ function vInvesteringen(){
     return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td class="n" style="white-space:nowrap">${attBtn(x)}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; }).join('');
   const thisM=sum(S.actuals.map(a=>deprIn(a,curYm())));
   return `<div class="row"><div><h1>Grote uitgaven</h1><p class="sub">Aankopen en grote kosten, voor het verleden en de toekomst. Per uitgave kies je of hij in één keer meetelt of over een aantal maanden wordt verdeeld (afschrijven). Afschrijving deze maand: <b>${E2(thisM)}</b>.</p></div><span class="spacer"></span><button class="btn" data-a="addAct" data-k="uit">+ Grote uitgave</button></div>${demoBanner()}
-  <div class="card"><h2>Toekomstige grote uitgaven</h2>${fut.length?`<div class="tablewrap"><table><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${frows}</table></div>`:'<p class="muted">Nog geen toekomstige grote uitgaven. Klik op "+ Grote uitgave" en kies een datum in de toekomst.</p>'}</div>
-  <div class="card"><h2>Alle investeringen</h2>${inv.length?`<div class="tablewrap"><table><tr><th>Omschrijving</th><th>Betaald op</th><th class="n">Bedrag</th><th class="n">Termijn</th><th class="n">Per maand</th><th class="n">Afgeschreven</th><th class="n">Resterend</th><th>Status</th><th></th></tr>${rows}</table></div>`:'<p class="muted">Nog geen investeringen.</p>'}
+  <div class="card"><h2>Toekomstige grote uitgaven</h2>${fut.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-fut"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${frows}</table></div>`:'<p class="muted">Nog geen toekomstige grote uitgaven. Klik op "+ Grote uitgave" en kies een datum in de toekomst.</p>'}</div>
+  <div class="card"><h2>Alle investeringen</h2>${inv.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-inv"><tr><th>Omschrijving</th><th>Betaald op</th><th class="n">Bedrag</th><th class="n">Termijn</th><th class="n">Per maand</th><th class="n">Afgeschreven</th><th class="n">Resterend</th><th>Status</th><th></th></tr>${rows}</table></div>`:'<p class="muted">Nog geen investeringen.</p>'}
   <p class="small muted" style="margin-top:8px">Een uitgave boven ${E(S.settings.threshold)} stelt de app voor om af te schrijven (grensbedrag bij Instellingen). Bij Bewerken kies je zelf de termijn, of 1 maand voor in één keer.</p></div>`;
 }
 function expRendCard(){
@@ -3069,7 +3120,7 @@ const HELP={
   <li><b>Vaste lasten die veranderen</b> (Invoeren → Vast en terugkerend): alleen het verschil met nu telt, vanaf de maand van de wijziging. Stopt een lening van €300, dan dalen je uitgaven vanaf die maand met €300.</li>
   <li><b>Grote uitgaven:</b> tellen volledig mee in de maand van betaling (niet afgeschreven), want dan gaat het geld van je rekening.</li>
   <li><b>Rendement:</b> de eerste <b>{RY} jaar</b> per rekening: spaarrente en deposito-rente in de maand van uitkering (bij een spaarrekening met uitkering per jaar dus alles in die ene maand), met rente op rente, en het verwachte rendement per belegging. Daarna het percentage uit Instellingen over het hele vermogen.</li>
-  <li><b>Werkelijke maanden:</b> <b>Rendement / rente</b> is per rekening berekend, net als bij Rendement → Tot nu (ontvangen rente, anders de berekende rente in de maand van uitkering; bij beleggingen, goud en crypto de waardeverandering min aan- en verkopen). <b>Niet verklaard</b> is wat er dan nog overblijft tussen je saldi en wat er is ingevoerd. Houd je vinger op het bedrag of ga eroverheen voor mogelijke oorzaken, zoals ontbrekende inkomsten of een saldo dat niet is bijgewerkt.</li><li><b>Deze maand:</b> wat al betaald of ontvangen is plus wat er later deze maand nog gepland staat (bijvoorbeeld een grote uitgave op de 30e). Het eindvermogen is je saldo van nu min die geplande uitgaven, plus geplande inkomsten.</li></ul>
+  <li><b>Werkelijke maanden:</b> <b>Rendement / rente</b> is per rekening berekend, net als bij Rendement → Tot nu (ontvangen rente, anders de berekende rente in de maand van uitkering; bij beleggingen, goud en crypto de waardeverandering min aan- en verkopen). <b>Niet verklaard</b> is wat er dan nog overblijft tussen je saldi en wat er is ingevoerd. Klik of tik op het bedrag (🔍): je ziet de saldi per rekening en controles op inkomsten, uitgaven, saldo-datums en verschuivingen tussen maanden.</li><li><b>Deze maand:</b> wat al betaald of ontvangen is plus wat er later deze maand nog gepland staat (bijvoorbeeld een grote uitgave op de 30e). Het eindvermogen is je saldo van nu min die geplande uitgaven, plus geplande inkomsten.</li></ul>
   <p><i>Voorbeeld:</i> begin €76.000 + €5.500 inkomsten − €3.700 uitgaven − €6.000 warmtepomp + €90 rente = eind €71.890.</p>`],
  prognose:['Planning – per jaar (30 jaar)',`<p>Je vermogen per jaar, 30 jaar vooruit. Een berekening, geen garantie en geen beleggingsadvies.</p>
   <p><b>Per jaar:</b> vermogen begin + rendement + inkomsten − uitgaven = vermogen eind.</p>
@@ -3146,6 +3197,33 @@ function helpModal(){
   $('#hClose').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
 }
 function addHelpBtn(){ const h1=document.querySelector('#main h1'); if(h1 && HELP[view] && !h1.querySelector('.helpbtn')) h1.insertAdjacentHTML('beforeend',' <button class="helpbtn" data-a="help" title="Uitleg bij deze pagina" aria-label="Uitleg">?</button>'); }
+/* Tabellen sorteren door op een kolomkop te klikken (blijft bewaard tot je de app sluit) */
+const SORTS={};
+const MONKEY={jan:1,feb:2,mrt:3,maa:3,apr:4,mei:5,jun:6,jul:7,aug:8,sep:9,okt:10,nov:11,dec:12};
+function sortVal(txt,num){ const t=String(txt||'').trim().split('\n')[0].trim(), l=t.toLowerCase(); if(!t) return null;
+  if(/^doorlopend|^geen einde/.test(l)) return 1e9;
+  let m=l.match(/^(\d{1,2}) ([a-z]+)\.? (\d{4})/); if(m&&MONKEY[m[2].slice(0,3)]) return +m[3]*10000+MONKEY[m[2].slice(0,3)]*100+(+m[1]);
+  m=l.match(/^([a-z]+)\.? (\d{4})$/); if(m&&MONKEY[m[1].slice(0,3)]) return +m[2]*10000+MONKEY[m[1].slice(0,3)]*100;
+  m=l.match(/^([a-z]+)\.? '?(\d{2})$/); if(m&&MONKEY[m[1].slice(0,3)]) return (2000+(+m[2]))*10000+MONKEY[m[1].slice(0,3)]*100;
+  m=l.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/); if(m) return +m[3]*10000+(+m[2])*100+(+m[1]);
+  const n=t.replace(/[−–]/g,'-').match(/^[+-]?\s*€?\s*-?[\d.]+(,\d+)?/);
+  if(n && (num || /€|^\d/.test(t))){ const v=parseFloat(n[0].replace(/[€\s+]/g,'').replace(/\./g,'').replace(',','.')); if(!isNaN(v)) return v; }
+  return l; }
+function applySortables(){
+  document.querySelectorAll('#main table.sortable').forEach(tb=>{ const sk=tb.dataset.sk, head=tb.querySelector('tr'); if(!head) return;
+    const ths=[...head.children]; const st=SORTS[sk];
+    ths.forEach((th,i)=>{ if(!th.textContent.trim()) return; th.style.cursor='pointer'; th.style.userSelect='none'; th.title='Klik om te sorteren';
+      th.querySelector('.sarr')?.remove(); th.insertAdjacentHTML('beforeend',`<span class="sarr" style="opacity:${st&&st.col===i?1:.35};margin-left:3px">${st&&st.col===i?(st.dir>0?'▲':'▼'):'↕'}</span>`);
+      th.onclick=()=>{ const cur=SORTS[sk]; SORTS[sk]={col:i,dir:cur&&cur.col===i?-cur.dir:1}; applySortables(); }; });
+    if(!st) return;
+    const num=ths[st.col]&&ths[st.col].classList.contains('n');
+    const rows=[...tb.querySelectorAll('tr')].slice(1).filter(r=>!r.classList.contains('tot'));
+    const keyed=rows.map((r,idx)=>({r,idx,v:sortVal(r.children[st.col]?r.children[st.col].innerText:'',num)}));
+    keyed.sort((a,b)=>{ if(a.v==null&&b.v==null) return a.idx-b.idx; if(a.v==null) return 1; if(b.v==null) return -1;
+      const c=(typeof a.v==='number'&&typeof b.v==='number')?a.v-b.v:String(a.v).localeCompare(String(b.v),'nl',{numeric:true}); return (c||a.idx-b.idx)*st.dir; });
+    const parent=rows[0]?rows[0].parentNode:null; if(!parent) return; const tot=[...tb.querySelectorAll('tr.tot')];
+    keyed.forEach(k=>parent.appendChild(k.r)); tot.forEach(t=>t.parentNode.appendChild(t)); });
+}
 function render(){
   _cpiMemo=null; _cpiRowsMemo=null; _lfMemo=null; _peMemo=null;
   view=(location.hash.slice(1)||'overzicht');
@@ -3156,7 +3234,7 @@ function render(){
   const fn={kort:vKort,inkomen:vInkomen,vrij:vVrij,analyse:vAnalyse,invoer:vInvoer,overzicht:vOverzicht,rekeningen:vRekeningen,maand:vMaand,vast:vVast,investeringen:vInvesteringen,rendement:vRendement,prognose:vPrognose,instellingen:vInstellingen}[view];
   const grp=navOf(view);
   $('#main').innerHTML=(grp&&grp[2].length>1?`<div class="toggle subtabs" style="margin:0 0 14px;flex-wrap:wrap">${grp[2].map(v=>`<a href="#${v}" class="${v===view?'on':''}" style="padding:7px 14px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;${v===view?'background:#fff;color:var(--b800);box-shadow:0 1px 2px rgba(0,0,0,.08)':'color:var(--muted)'}">${SUBNAME[v]}</a>`).join('')}</div>`:'')+fn();
-  addHelpBtn(); addCardHelp();
+  addHelpBtn(); addCardHelp(); applySortables();
   if(view==='rendement') applyRendSec();
   if(view==='analyse') applyAnSec();
   if(view==='instellingen') applySetSec();
@@ -3229,6 +3307,7 @@ document.addEventListener('click',e=>{
     case 'delAct': { const x=S.actuals.find(z=>z.id===id); confirmBox('Dit bedrag wordt verwijderd.'+((x&&x.att&&x.att.length)?` De ${x.att.length===1?'bijlage wordt':x.att.length+' bijlagen worden'} ook verwijderd.`:''),()=>{ attDelAll(x); S.actuals=S.actuals.filter(z=>z.id!==id); }); break; }
     case 'att': attModal(id); break;
     case 'todo': todoGo(b.dataset.i); break;
+    case 'unx': unxModal(b.dataset.ym); break;
     case 'ldirChoose': ldirChoose(); break;
     case 'ldirGrant': ldirGrant(); break;
     case 'ldirSync': lfsSyncAll(); break;
