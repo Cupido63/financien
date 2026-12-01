@@ -677,7 +677,7 @@ function dueIn(r, ym){
 const noInv = cat => (S.settings.noInvCats||[]).includes(cat);
 const isDue = a => !!(a && a.planned && !a.paid && !a.grid && a.date<=todayStr());
 const expDue = e => !!(e && e.ym<curYm());
-const isInv = a => a.kind==='uit' && !a.grid && a.amount > S.settings.threshold && !a.regular && !noInv(a.cat);
+const isInv = a => a.kind==='uit' && !a.grid && (a.amount > S.settings.threshold || (a.payGroup && +a.payTotal > S.settings.threshold)) && !a.regular && !noInv(a.cat);
 function deprIn(a, ym){
   if(!isInv(a)) return 0; const s=ymI(a.date.slice(0,7)), n=Math.max(1,+a.months||1), i=ymI(ym);
   return (i>=s && i<s+n) ? a.amount/n : 0;
@@ -2493,7 +2493,7 @@ function blk(key,title,count,inner,extra=''){ const open=openBlk[key]??false;
   return `<details class="card" data-blk="${key}" ${open?'open':''} ontoggle="openBlk['${key}']=this.open"><summary style="cursor:pointer;font-weight:700;font-size:16px;display:flex;align-items:center;gap:8px">${title} <span class="badge">${count}</span><span class="spacer" style="flex:1"></span>${extra}</summary><div style="margin-top:10px">${inner}</div></details>`; }
 function monthLoose(kind,ym){ const L=S.actuals.filter(a=>a.kind===kind&&!a.grid&&a.monthTotal==null&&a.date.slice(0,7)===ym).sort((a,b)=>a.date<b.date?-1:1);
   return `<div class="card"><div class="row"><h2 style="margin:0">${kind==='uit'?'Losse en grote uitgaven':'Losse inkomsten'} in ${mLong(ym)}</h2><span class="spacer"></span><button class="btn sm sec" data-a="addAny" data-k="${kind}">${kind==='uit'?'+ Uitgave':'+ Inkomst'}</button></div>
-  ${L.length?`<div class="tablewrap"><table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${L.map(a=>{ const n=isInv(a)?(+a.months||1):1; return `<tr><td style="white-space:nowrap">${dNl(a.date)}</td><td>${esc(a.note||a.cat)}<div class="small muted">${esc(a.cat)}${a.sub?' › '+esc(a.sub):''}</div></td><td class="n">${E2(a.amount)}</td><td>${kind==='uit'?(n>1?`<span class="badge d">afschrijven ${n} mnd</span>`:'<span class="badge">in één keer</span>'):''}${isDue(a)?` <span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="act" data-id="${a.id}">Betaald?</button>`:a.date>todayStr()?' <span class="badge">gepland</span>':''}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`; }).join('')}</table></div>`:`<p class="muted small" style="margin-top:8px">Geen losse ${kind==='uit'?'of grote uitgaven':'inkomsten'} in deze maand.</p>`}</div>`; }
+  ${L.length?`<div class="tablewrap"><table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${L.map(a=>{ const n=isInv(a)?(+a.months||1):1; return `<tr><td style="white-space:nowrap">${dNl(a.date)}</td><td>${esc(a.note||a.cat)}<div class="small muted">${esc(a.cat)}${a.sub?' › '+esc(a.sub):''}${a.payGroup?` · termijn ${a.payI}/${a.payN} van ${E(a.payTotal)}`:''}</div></td><td class="n">${E2(a.amount)}</td><td>${kind==='uit'?(n>1?`<span class="badge d">afschrijven ${n} mnd</span>`:'<span class="badge">in één keer</span>'):''}${isDue(a)?` <span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="act" data-id="${a.id}">Betaald?</button>`:a.date>todayStr()?' <span class="badge">gepland</span>':''}</td><td class="n" style="white-space:nowrap">${attBtn(a)}${kind==='uit'&&isInv(a)?`<button class="btn ghost sm" data-a="terms" data-id="${a.id}" title="In meerdere keren betalen">Termijnen</button>`:''}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`; }).join('')}</table></div>`:`<p class="muted small" style="margin-top:8px">Geen losse ${kind==='uit'?'of grote uitgaven':'inkomsten'} in deze maand.</p>`}</div>`; }
 function vUitIn(kind){
   invKind=kind; const isU=kind==='uit', ym=invYm(), today=todayStr();
   const grid=embed(vInvoer);
@@ -2522,6 +2522,38 @@ function shadowModal(){ const L=(S.settings.shadowList||[]).slice().sort((a,b)=>
   <div class="actions"><button class="btn ghost" id="shDone">Gecontroleerd, uit Te doen halen</button><span class="spacer"></span><button class="btn" id="shX">Sluiten</button></div></div></div>`;
   $('#shX').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
   $('#shDone').onclick=()=>{ delete S.settings.shadowList; closeModal(); save(); render(); }; }
+/* Grote uitgave in meerdere termijnen betalen: elke termijn wordt een eigen betaling met datum en bedrag */
+function termModal(id){
+  const a0=S.actuals.find(a=>a.id===id); if(!a0) return;
+  const G=a0.payGroup?S.actuals.filter(a=>a.payGroup===a0.payGroup).sort((x,y)=>x.date<y.date?-1:1):[a0];
+  const base=a0.payBase||a0.note||a0.cat, tot=sum(G.map(a=>+a.amount));
+  let rows=G.length>1?G.map(a=>({d:a.date,v:+a.amount})):[{d:a0.date,v:Math.round(tot/2*100)/100},{d:monthsAdd(a0.date,1),v:Math.round((tot-Math.round(tot/2*100)/100)*100)/100}];
+  const draw=()=>{ const s=sum(rows.map(r=>+r.v||0));
+    $('#tmRows').innerHTML=rows.map((r,i)=>`<div class="row" style="gap:8px;margin-bottom:6px"><span class="small muted" style="width:70px">Termijn ${i+1}</span><input class="tmD dnl" data-i="${i}" value="${esc(isoToNl(r.d))}" placeholder="dd-mm-jjjj" inputmode="numeric" style="width:130px"><input class="tmV" data-i="${i}" value="${r.v!=null&&r.v!==''?numIn(r.v):''}" placeholder="€" inputmode="decimal" style="width:120px;text-align:right">${rows.length>1?`<button class="btn ghost sm tmX" data-i="${i}" aria-label="Termijn weghalen">✕</button>`:''}</div>`).join('');
+    $('#tmSum').innerHTML=`Totaal termijnen: <b>${E2(s)}</b>${Math.abs(s-tot)>=0.01?` <span style="color:var(--warn)">(was ${E2(tot)})</span>`:''}`;
+    document.querySelectorAll('.tmD').forEach(el=>el.onchange=()=>{ rows[+el.dataset.i].d=nlToIso(el.value)||''; });
+    document.querySelectorAll('.tmV').forEach(el=>el.oninput=()=>{ rows[+el.dataset.i].v=parseNum(el.value); const s2=sum(rows.map(r=>+r.v||0)); $('#tmSum').innerHTML=`Totaal termijnen: <b>${E2(s2)}</b>${Math.abs(s2-tot)>=0.01?` <span style="color:var(--warn)">(was ${E2(tot)})</span>`:''}`; });
+    document.querySelectorAll('.tmX').forEach(el=>el.onclick=()=>{ rows.splice(+el.dataset.i,1); draw(); }); };
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:520px"><h3>Termijnen: ${esc(base)}</h3>
+  <p class="small muted">Betaal je deze uitgave in meerdere keren (bijvoorbeeld een aanbetaling en de rest bij levering)? Geef per termijn de datum en het bedrag. De planning en je saldi rekenen dan met elke betaling in de juiste maand. Afschrijving en categorie blijven hetzelfde.</p>
+  <div id="tmRows"></div><button class="btn sec sm" id="tmAdd">+ Termijn</button>
+  <p class="small" id="tmSum" style="margin-top:10px"></p><div class="err" id="tmErr"></div>
+  <div class="actions"><button class="btn ghost" id="tmX">Annuleren</button><span class="spacer"></span><button class="btn" id="tmSave">Opslaan</button></div></div></div>`;
+  draw();
+  $('#tmAdd').onclick=()=>{ const last=rows[rows.length-1]; rows.push({d:last&&last.d?monthsAdd(last.d,1):todayStr(),v:''}); draw(); };
+  $('#tmX').onclick=closeModal;
+  $('#tmSave').onclick=()=>{
+    for(const [i,r] of rows.entries()){ if(!isDateS(r.d)){ $('#tmErr').textContent=`Vul bij termijn ${i+1} een datum in (dd-mm-jjjj).`; return; } if(!(+r.v>0)){ $('#tmErr').textContent=`Vul bij termijn ${i+1} een bedrag in.`; return; } }
+    const sorted=rows.slice().sort((x,y)=>x.d<y.d?-1:1), n=sorted.length, T=Math.round(sum(sorted.map(r=>+r.v))*100)/100, gid=n>1?(a0.payGroup||uid()):null, today=todayStr();
+    const keepAtt=G.flatMap(a=>a.att||[]), proto={...a0}; for(const k of ['id','date','amount','att','payGroup','payI','payN','payTotal','payBase','paid','planned','note']) delete proto[k];
+    S.actuals=S.actuals.filter(a=>!G.includes(a));
+    sorted.forEach((r,i)=>{ const old=G.find(a=>a.date===r.d&&+a.amount===+r.v); const rec={...proto,id:old?old.id:(i===0?a0.id:uid()),date:r.d,amount:+r.v,note:n>1?`${base} (termijn ${i+1}/${n})`:base};
+      if(n>1){ rec.payGroup=gid; rec.payI=i+1; rec.payN=n; rec.payTotal=T; rec.payBase=base; }
+      if(r.d>today){ rec.planned=true; } else if(old&&old.planned){ rec.planned=true; if(old.paid) rec.paid=true; }
+      if(i===0&&keepAtt.length) rec.att=keepAtt; S.actuals.push(rec); });
+    closeModal(); save(); render(); toast(n>1?`Opgeslagen in ${n} termijnen`:'Opgeslagen als één betaling'); };
+  $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+}
 function payAsk(t,id){
   const x=t==='exp'?S.expected.find(e=>e.id===id):S.actuals.find(a=>a.id===id); if(!x) return;
   const isIn=x.kind==='in', when=t==='exp'?mLong(x.ym):dNl(x.date), def=t==='exp'?(lastDay(x.ym)<todayStr()?lastDay(x.ym):todayStr()):(x.date<=todayStr()?x.date:todayStr());
@@ -2880,7 +2912,7 @@ function vInvesteringen(){
     const how=n>1?`<span class="badge d">afschrijven ${n} mnd</span><div class="small muted">${E2(x.amount/n)} p/m</div>`:'<span class="badge">in één keer</span>';
     const due=t==='act'?isDue(x):expDue(x);
     const st=due?`<span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="${t}" data-id="${x.id}">Betaald?</button>`:fut?'<span class="badge">gepland</span>':n>1?(done>=n?'<span class="badge g">afgeschreven</span>':`<span class="badge">${done}/${n}</span><div class="small muted">nog ${E(x.amount-x.amount/n*done)}</div>`):'<span class="badge g">betaald</span>';
-    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
+    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}${x.payGroup?` · termijn ${x.payI}/${x.payN} van ${E(x.payTotal)}`:''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}${t==='act'?`<button class="btn ghost sm" data-a="terms" data-id="${x.id}" title="In meerdere keren betalen">Termijnen</button>`:''}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
   const thisM=sum(S.actuals.map(a=>deprIn(a,curYm())));
   const cnt=k=>L.filter(o=>k==='alles'||(k==='toekomst'?open_(o):!open_(o))).length;
   const card=`<div class="row" style="margin-bottom:8px"><span class="spacer"></span><div class="toggle">${[['toekomst','Gepland'],['verleden','Betaald'],['alles','Alles']].map(([k,l])=>`<button data-a="groteF" data-v="${k}" class="${groteF===k?'on':''}">${l} (${cnt(k)})</button>`).join('')}</div></div>${F.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-all"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th>Status</th><th></th></tr>${F.map(row).join('')}</table></div>`:'<p class="muted">Niets gevonden.</p>'}`;
@@ -3294,7 +3326,7 @@ const HELP={
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Planning en Vrij geld:</b> een grote uitgave telt volledig mee in de maand van betaling, want dan gaat het geld van je rekening.</li>
   <li><b>Analyse en Maandoverzicht:</b> kies per uitgave <b>in één keer</b> (bijvoorbeeld een vakantie) of <b>afschrijven</b> over een aantal maanden (bijvoorbeeld een keuken over 120 maanden = 1/120 per maand). Zo vertekent één grote aankoop je maanduitgaven niet.</li>
   <li>Grote uitgaven tellen <b>niet</b> mee in het gemiddelde van de planning; anders zouden ze dubbel tellen.</li>
-  <li><b>Herhalen:</b> bijvoorbeeld elke 8 jaar een auto, met een prijsstijging per jaar.</li>
+  <li><b>Herhalen:</b> bijvoorbeeld elke 8 jaar een auto, met een prijsstijging per jaar.</li><li><b>Termijnen:</b> betaal je in meerdere keren (aanbetaling en rest bij levering)? Klik op <b>Termijnen</b> en geef per betaling de datum en het bedrag. Elke termijn telt dan in de maand waarin hij betaald wordt, en wordt apart bevestigd.</li>
   <li><b>Bijlagen (📎):</b> foto's of pdf's van offertes, facturen en garantiebewijzen, versleuteld opgeslagen. Maximaal 15 MB per bestand.</li></ul>
   <p><i>Voorbeeld:</i> een vloer van €15.000 over 15 jaar = €83 per maand in Analyse; in de planning de volle €15.000 in de maand van betaling.</p>`],
  maand:['Maandoverzicht',`<p>Eén maand in detail: verwachte en werkelijke bedragen naast elkaar. Ze worden nooit bij elkaar opgeteld.</p>
@@ -3445,6 +3477,7 @@ document.addEventListener('click',e=>{
     case 'groteF': groteF=b.dataset.v; keepScroll(); break;
     case 'addAny': addAnyBox(k); break;
     case 'payAsk': payAsk(b.dataset.t,id); break;
+    case 'terms': termModal(id); break;
     case 'shGo': closeModal(); gridYm=b.dataset.ym; invView='maand'; invKind=b.dataset.k; invMode='act'; location.hash='#'+(b.dataset.k==='in'?'inkomsten':'uitgaven'); render(); break;
     case 'ldirChoose': ldirChoose(); break;
     case 'ldirGrant': ldirGrant(); break;
