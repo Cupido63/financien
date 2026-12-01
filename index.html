@@ -619,6 +619,8 @@ function measOf(accId){
   return S.meas.filter(m=>m.acc===accId).sort((a,b)=> a.date<b.date?-1:a.date>b.date?1:(a.at||0)-(b.at||0));
 }
 function valueAt(accId, dateStr){ let r=null; for(const m of measOf(accId)){ if(m.date<=dateStr) r=m; else break; } return r; }
+/* Stand aan het eind van maand ym: het laatst ingevoerde saldo tot en met de laatste dag van die maand */
+function monthEnd(accId, ym){ const m1=valueAt(accId,lastDay(ym)); if(m1) return m1; const nf=iYm(ymI(ym)+1)+'-01', m2=valueAt(accId,nf); return m2&&m2.date===nf?m2:null; } // alleen de allereerste stand van een rekening op de 1e telt als beginstand
 function currentOf(accId){ const ms=measOf(accId); return ms[ms.length-1]||null; }
 function rateAt(acc,date){ let r=+acc.rente||0; for(const x of (acc.rates||[]).slice().sort((a,b)=>a.from<b.from?-1:1)) if(x.from<=date) r=+x.pct; return r; }
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d||'');
@@ -656,13 +658,13 @@ function savingsForecast(acc,months=24){
   return {rows,int12,start:cur};
 }
 function monthStatus(ym){
-  /* Stand aan het eind van de maand = laatste saldo t/m de 1e van de volgende maand (een saldo op 1 januari is de stand van 31 december) */
+  /* Stand aan het eind van de maand: zie monthEnd */
   const end=iYm(ymI(ym)+1)+'-01'; let total=0, besch=0, known=0; const missing=[], stale=[];
   for(const a of S.accounts){
     if(a.start && a.start>end) continue;
     if(a.closed && a.closed<=end) continue;
     if(isLijf(a)) continue;
-    const m=valueAt(a.id,end);
+    const m=monthEnd(a.id,ym);
     if(!m){ missing.push(a.name); continue; }
     known++; if(m.date.slice(0,7)<ym) stale.push({name:a.name,date:m.date});
     total+=m.value; if(a.besch) besch+=m.value;
@@ -966,10 +968,10 @@ function yearRend(acc, y){
   const ov=S.histRend.find(h=>+h.year===+y && h.acc===acc.id);
   if(ov) return {pct:ov.pct/100, eur:null, base:null, manual:true};
   const t=TYPES[acc.type]; const ms=measOf(acc.id);
-  const prevEnd=valueAt(acc.id,y+'-01-01'); const inYear=ms.filter(m=>m.date.slice(0,4)==String(y));
+  const prevEnd=monthEnd(acc.id,(y-1)+'-12'); const inYear=ms.filter(m=>m.date.slice(0,4)==String(y));
   const startM=prevEnd||inYear[0]; if(!startM) return null;
   if(t.waarde){
-    const endM=valueAt(acc.id,(y+1)+'-01-01'); if(!endM||endM===startM) return null;
+    const endM=monthEnd(acc.id,y+'-12'); if(!endM||endM===startM) return null;
     const fl=sum(S.flows.filter(f=>f.acc===acc.id && f.date>startM.date && f.date<=endM.date).map(f=>f.amount));
     const e=endM.value-startM.value-fl; const basis=startM.value+Math.max(0,fl);
     return {eur:e, pct:basis>0?e/basis:null, base:basis, partial:endM.date.slice(0,4)==String(curY()) && y==curY(), from:startM.date, to:endM.date};
@@ -1021,7 +1023,7 @@ function pastAccRet(ym){
     if(S.histRend.some(h=>+h.year===+y && h.acc===a.id)) continue;
     const recY=S.interest.filter(x=>x.acc===a.id&&x.date.slice(0,4)===y);
     if(recY.length) v=sum(recY.filter(x=>x.date.slice(0,7)===ym).map(x=>+x.amount));
-    else if(t.waarde){ const b=valueAt(a.id,from), e=valueAt(a.id,to); if(b&&e&&e.date!==b.date) v=e.value-b.value-sum(S.flows.filter(f=>f.acc===a.id&&f.date>b.date&&f.date<=e.date).map(f=>+f.amount)); }
+    else if(t.waarde){ const b=monthEnd(a.id,iYm(ymI(ym)-1)), e=monthEnd(a.id,ym); if(b&&e&&e.date!==b.date) v=e.value-b.value-sum(S.flows.filter(f=>f.acc===a.id&&f.date>b.date&&f.date<=e.date).map(f=>+f.amount)); }
     else if(a.type==='deposito') v=depPay(a,ym,ym).eur;
     else v=savPayAmt(a,ym);
     if(Math.abs(v)>=0.5) L.push({txt:accName(a),amt:v}); }
@@ -1036,7 +1038,7 @@ function unxYear(y){
   const fromD=iYm(from)+'-01', toD=iYm(to+1)+'-01';
   // per rekening: verandering, rente/koers, rest (= geld erin/eruit via deze rekening)
   const rkBy={}; for(const m of M) for(const x of actualMonthRow(m.ym).rkL) rkBy[x.txt]=(rkBy[x.txt]||0)+x.amt;
-  const R=[]; for(const a of S.accounts){ if(isLijf(a)) continue; const b=(a.start&&a.start>fromD)?null:valueAt(a.id,fromD), e=(a.closed&&a.closed<=toD)?{value:0,date:a.closed}:valueAt(a.id,toD); if(!b&&!e) continue;
+  const R=[]; for(const a of S.accounts){ if(isLijf(a)) continue; const b=(a.start&&a.start>fromD)?null:monthEnd(a.id,iYm(from-1)), e=(a.closed&&a.closed<=toD)?{value:0,date:a.closed}:monthEnd(a.id,iYm(to)); if(!b&&!e) continue;
     const ch=(e?e.value:0)-(b?b.value:0), rk=rkBy[accName(a)]||0; R.push({a,b,e,ch,rk,ov:ch-rk}); }
   // patronen
   const pos=M.filter(m=>m.un>=100), neg=M.filter(m=>m.un<=-100);
@@ -1074,7 +1076,7 @@ function unxModal(ym){
   const sd=d=>d?dNl(d):'–';
   const accRows=[]; let dV=0;
   for(const a of S.accounts){ if(isLijf(a)) continue; if(a.start&&a.start>to) continue; if(a.closed&&a.closed<=from) continue;
-    const b=(a.start&&a.start>from)?null:valueAt(a.id,from), e=(a.closed&&a.closed<=to)?{value:0,date:a.closed}:valueAt(a.id,to);
+    const b=(a.start&&a.start>from)?null:monthEnd(a.id,prevYm), e=(a.closed&&a.closed<=to)?{value:0,date:a.closed}:monthEnd(a.id,ym);
     const bv=b?b.value:0, ev=e?e.value:0, ch=ev-bv; if(!b&&!e) continue; dV+=ch;
     const rk=rkBy[accName(a)]||0, ov=ch-rk, fl=[];
     if(!e) fl.push('geen saldo'); else if(e.date<from && a.type!=='deposito' && !(a.type==='goud'&&a.gram)) fl.push('geen nieuw saldo deze maand');
@@ -2040,7 +2042,7 @@ function accMonthCard(){
   const cell=(a,ym,mi)=>{ const end=iYm(ymI(ym)+1)+'-01', ld=lastDay(ym);
     if(a.start && a.start>end) return `<td class="n muted small">nog niet geopend</td>`;
     if(a.closed && a.closed<=end){ if(a.closed>ym+'-01') return `<td class="n" title="Gesloten op ${dNl(a.closed)}">${E(0)}<div class="small muted">gesloten ${sd(a.closed)}</div></td>`; return `<td class="n muted small">gesloten</td>`; }
-    const m=valueAt(a.id,end);
+    const m=monthEnd(a.id,ym);
     if(!m){ miss[mi]++; return `<td class="n"><button class="btn ghost sm" data-a="meas" data-id="${a.id}" data-date="${ld}" title="Saldo invoeren voor eind ${mLong(ym)}" style="color:#c0392b !important">onbekend ✎</button></td>`; }
     tot[mi]+=m.value; const old=m.date<=ym+'-01' && a.type!=='deposito';
     return `<td class="n" ${old?`title="Geen saldo in ${mLong(ym)}: het laatst bekende saldo (${dNl(m.date)}) is gebruikt. Klik op de datum om een saldo in te voeren."`:`title="Saldo van ${dNl(m.date)}"`}>${E(m.value)}<div class="small ${old?'':'muted'}" style="${old?'color:#b26b00':''}">${old?`<button class="btn ghost sm" data-a="meas" data-id="${a.id}" data-date="${ld}" style="padding:0;color:#b26b00">${sd(m.date)} ✎</button>`:sd(m.date)}</div></td>`; };
@@ -2049,7 +2051,7 @@ function accMonthCard(){
   const body=accs.map(a=>`<tr><th style="${stickL}"><label style="cursor:pointer;display:flex;gap:6px;align-items:flex-start;font-weight:600;text-transform:none;letter-spacing:0" title="Vinkje weghalen: rekening verbergen in dit overzicht"><input type="checkbox" class="amacc" data-id="${a.id}" checked style="margin-top:3px"> <span>${esc(accName(a))}${a.closed?'<div class="small muted" style="font-weight:400">gesloten</div>':''}</span></label></th>${months.map((ym,mi)=>cell(a,ym,mi)).join('')}</tr>`).join('');
   const foot=`<tr class="tot"><th style="${stickL};background:#eef3fa">Totaal${hidden.length?'<div class="small" style="color:#b26b00;font-weight:400">zonder verborgen</div>':''}</th>${months.map((ym,mi)=>`<td class="n"><b>${E(tot[mi])}</b>${miss[mi]?`<div class="small" style="color:#c0392b">${miss[mi]} onbekend</div>`:''}</td>`).join('')}</tr>`;
   return `<details class="card" style="margin-top:14px" ${window._amOpen?'open':''} ontoggle="window._amOpen=this.open;if(this.open){const w=this.querySelector('.amwrap');if(w)w.scrollLeft=window._amSL??w.scrollWidth;}"><summary style="cursor:pointer;font-weight:700">Vermogen per maand, per rekening</summary>
-  <p class="small muted">De stand aan het eind van elke maand en de datum van het saldo dat daarvoor is gebruikt: het laatste saldo tot en met de 1e van de volgende maand. <span style="color:#b26b00">Oranje datum</span> = geen saldo in die maand, het laatst bekende saldo is gebruikt (klik om een saldo in te voeren; bij deposito's is dat normaal, want het bedrag staat vast). Haal je bij een rekening het vinkje weg, dan verdwijnt die rekening uit dit overzicht en telt ze niet mee in het totaal; met de knop "+ naam" boven de tabel haal je haar terug. De rest van de app verandert daar niet door. <span style="color:var(--neg)">Onbekend</span> = nog nooit een saldo ingevoerd; telt niet mee in het totaal.</p>
+  <p class="small muted">De stand aan het eind van elke maand en de datum van het saldo dat daarvoor is gebruikt: het laatst ingevoerde saldo tot en met de laatste dag van die maand. <span style="color:#b26b00">Oranje datum</span> = geen saldo in die maand, het laatst bekende saldo is gebruikt (klik om een saldo in te voeren; bij deposito's is dat normaal, want het bedrag staat vast). Haal je bij een rekening het vinkje weg, dan verdwijnt die rekening uit dit overzicht en telt ze niet mee in het totaal; met de knop "+ naam" boven de tabel haal je haar terug. De rest van de app verandert daar niet door. <span style="color:var(--neg)">Onbekend</span> = nog nooit een saldo ingevoerd; telt niet mee in het totaal.</p>
   ${hidden.length?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 10px"><span class="small muted">Verborgen (telt niet mee):</span>${hidden.map(a=>`<button class="btn sec sm" data-a="amShow" data-id="${a.id}" title="Weer tonen">+ ${esc(accName(a))}</button>`).join('')}${hidden.length>1?'<button class="btn ghost sm" data-a="amShowAll">Alles tonen</button>':''}</div>`:''}
   <div class="tablewrap amwrap" style="max-height:75vh;overflow:auto"><table class="amtab" style="border-collapse:separate;border-spacing:0">${head}${body}${foot}</table></div></details>`;
 }
@@ -2208,7 +2210,7 @@ function hgAction(a,b){
 /* ============ Korte uitleg bij elke tabel en grafiek (vraagteken) ============
    [wat je ziet, waar het vandaan komt, waar het naartoe gaat] */
 const CARD_HELP=[
- ['Vermogen per maand, per rekening',['De stand van elke rekening aan het eind van elke maand, met de datum van het gebruikte saldo.','Je ingevoerde saldi (Rekeningen → Saldo invoeren). Een saldo op de 1e telt als stand van de vorige maand.','Dezelfde totalen als Vermogen per maand op het Overzicht en Vermogen eind bij Planning per maand.']],
+ ['Vermogen per maand, per rekening',['De stand van elke rekening aan het eind van elke maand, met de datum van het gebruikte saldo.','Je ingevoerde saldi (Rekeningen → Saldo invoeren). Het laatst ingevoerde saldo tot en met de laatste dag van de maand telt (een saldo op 1 januari telt dus voor januari).','Dezelfde totalen als Vermogen per maand op het Overzicht en Vermogen eind bij Planning per maand.']],
  ['Vermogen per maand',['Je totale vermogen en het direct beschikbare deel, per maand.','De laatst bekende saldi van al je rekeningen per maandeinde.','Startpunt voor Planning per maand, Vrij geld en Planning per jaar.']],
  ['Inkomsten en uitgaven, laatste 12 maanden',['Wat er per maand binnenkwam en uitging.','Invoeren (werkelijk) en anders de verwachting uit Vaste lasten / Vaste inkomsten. Investeringen tellen mee als afschrijving per maand.','Ook te zien bij Maand en Analyse.']],
  ['Te doen',['Wat er ontbreekt of binnenkort speelt: saldi bijwerken, uitgaven invullen, aflopende deposito\'s, categorieën indelen.','De app kijkt zelf naar je rekeningen, Invoeren, Instellingen en de CBS-cijfers.','Klik op een punt om er direct naartoe te gaan. Is iets geregeld, dan verdwijnt het vanzelf.']],
