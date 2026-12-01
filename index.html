@@ -1043,6 +1043,7 @@ function unxModal(ym){
     const rk=rkBy[accName(a)]||0, ov=ch-rk, fl=[];
     if(!e) fl.push('geen saldo'); else if(e.date<from && a.type!=='deposito' && !(a.type==='goud'&&a.gram)) fl.push('geen nieuw saldo deze maand');
     if(!b && e && !(a.start&&a.start>=from)) fl.push('eerste saldo pas deze maand');
+    if(b && e && Math.abs(ch)>=100 && b.date<iYm(ymI(ym)-1)+'-01' && !TYPES[a.type].waarde) fl.push('vorige stand is van '+dNl(b.date)+': de hele verandering sinds toen komt in deze maand');
     accRows.push({a,b,e,ch,rk,ov,fl}); }
   const ie0=monthIncExp(ym), ie={...ie0,inc:r.inc+r.sI,exp:r.exp+r.sE,inv:r.sV}, net=ie.inc-ie.exp-ie.inv, un=r.un;
   // controles
