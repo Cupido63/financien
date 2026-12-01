@@ -680,9 +680,14 @@ const noInv = cat => (S.settings.noInvCats||[]).includes(cat);
 const isDue = a => !!(a && a.planned && !a.paid && !a.grid && a.date<=todayStr());
 const expDue = e => !!(e && e.ym<curYm());
 const isInv = a => a.kind==='uit' && !a.grid && (a.amount > S.settings.threshold || (a.payGroup && +a.payTotal > S.settings.threshold)) && !a.regular && !noInv(a.cat);
+/* Subsidie bij een uitgave: gekoppelde inkomst op de subsidiedatum */
+function syncSubsidy(rec){ const L=S.actuals.find(x=>x.subOf===rec.id);
+  if(!(rec.subAmt>0)){ if(L) S.actuals=S.actuals.filter(x=>x!==L); return; }
+  const t=L||{id:uid(),kind:'in',subOf:rec.id}; Object.assign(t,{cat:S.incCats.includes('Subsidie')?'Subsidie':'Overig',sub:'',date:rec.subDate,amount:+rec.subAmt,note:'Subsidie '+(rec.note||rec.cat)});
+  if(t.date>todayStr()){ t.planned=true; delete t.paid; } if(!L) S.actuals.push(t); }
 function deprIn(a, ym){
   if(!isInv(a)) return 0; const s=ymI(a.date.slice(0,7)), n=Math.max(1,+a.months||1), i=ymI(ym);
-  return (i>=s && i<s+n) ? a.amount/n : 0;
+  return (i>=s && i<s+n) ? (a.amount-(+a.subAmt||0))/n : 0;
 }
 function monthOverview(ym){
   const res={in:{},uit:{},sub:{}};
@@ -1398,7 +1403,7 @@ function actualForm(kind, a, presetYm){
   const defDate = presetYm && presetYm!==curYm() ? lastDay(presetYm) : todayStr();
   a=a||{kind,date:defDate,cat:cats[0]};
   const th=S.settings.threshold;
-  form({title:(isNew?'Werkelijke ':'')+(kind==='in'?'inkomst':'uitgave')+(isNew?' toevoegen':' bewerken'), values:Object.assign({}, a, {months:a.months||36, repYears:a.repYears||Math.max(1,Math.round((a.months||60)/12)), repUntil:a.repUntil||curY()+30, repInfl:a.repInfl??S.settings.infl}),
+  form({title:(isNew?'Werkelijke ':'')+(kind==='in'?'inkomst':'uitgave')+(isNew?' toevoegen':' bewerken'), values:Object.assign({}, a, {subAmt:a.subAmt??null, subDate:a.subDate||'', months:a.months||36, repYears:a.repYears||Math.max(1,Math.round((a.months||60)/12)), repUntil:a.repUntil||curY()+30, repInfl:a.repInfl??S.settings.infl}),
     extra: kind==='uit'?`<div class="info"><b>Toekomstige aankoop?</b> Vul de datum in waarop je verwacht te betalen en het bedrag dat je dan verwacht te betalen, dus inclusief prijsstijging. De prognose telt het volledig mee in dat jaar.</div><div class="info">Uitgaven boven <b>${E(th)}</b> worden automatisch een investering en via "Afschrijving" over de maanden verdeeld. Je kunt dat per uitgave uitzetten.${S.settings.noInvCats.length?` Categorieën die nooit een investering worden: <b>${S.settings.noInvCats.map(esc).join(', ')}</b>.`:''}</div>`:'',
     fields:[
       {k:'amount',label:'Bedrag (€, netto)',type:'num',req:true},
@@ -1412,7 +1417,9 @@ function actualForm(kind, a, presetYm){
         {k:'rep',label:'Herhalen (terugkerende investering, bijv. elke 8 jaar een auto)',type:'cb',show:o=>o.amount>th && !o.regular && !noInv(o.cat) && !a.grid, help:a.series?'Deze investering hoort bij een reeks. Wijzigingen gelden ook voor de latere herhalingen; eerdere blijven ongewijzigd. Zet het vinkje uit om de latere herhalingen te verwijderen.':''},
         {k:'repYears',label:'Om de hoeveel jaar?',type:'num',req:true,show:o=>o.rep && o.amount>th && !o.regular && !noInv(o.cat) && !a.grid},
         {k:'repUntil',label:'Herhalen tot en met jaar',type:'num',req:true,show:o=>o.rep && o.amount>th && !o.regular && !noInv(o.cat) && !a.grid},
-        {k:'repInfl',label:'Prijsstijging per jaar (%)',type:'num',show:o=>o.rep && o.amount>th && !o.regular && !noInv(o.cat) && !a.grid, help:'Elke herhaling wordt duurder met dit percentage per jaar. Standaard de inflatie uit Instellingen.'}
+        {k:'repInfl',label:'Prijsstijging per jaar (%)',type:'num',show:o=>o.rep && o.amount>th && !o.regular && !noInv(o.cat) && !a.grid, help:'Elke herhaling wordt duurder met dit percentage per jaar. Standaard de inflatie uit Instellingen.'},
+        {k:'subAmt',label:'Subsidie of terugbetaling die je later krijgt (€, optioneel)',type:'num',show:o=>!a.grid,help:'Bijv. ISDE-subsidie voor een warmtepomp. De app boekt dit als inkomst op de datum hieronder (gekoppeld aan deze uitgave) en schrijft alleen het nettobedrag af.'},
+        {k:'subDate',label:'Verwachte datum van de subsidie',type:'date',show:o=>!a.grid && o.subAmt>0}
       ]:[])
     ], onSave:o=>{
       if(o.months!=null && (o.months<1||!Number.isFinite(o.months))) return 'Het aantal maanden moet minimaal 1 zijn.';
@@ -1426,7 +1433,9 @@ function actualForm(kind, a, presetYm){
         if(o.repUntil>curY()+60) return 'Herhalen kan tot maximaal '+(curY()+60)+'.';
         rec.repYears=Math.round(o.repYears); rec.repUntil=Math.round(o.repUntil); rec.repInfl=(o.repInfl==null||isNaN(o.repInfl))?0:o.repInfl;
       } else { delete rec.rep; delete rec.repYears; delete rec.repUntil; delete rec.repInfl; }
+      if(kind==='uit' && o.subAmt>0){ if(!isDateS(o.subDate)) return 'Vul de verwachte datum van de subsidie in.'; if(o.subAmt>=o.amount) return 'De subsidie is even groot als of groter dan het bedrag.'; rec.subAmt=o.subAmt; rec.subDate=o.subDate; } else { delete rec.subAmt; delete rec.subDate; }
       if(isNew) S.actuals.push(rec);
+      syncSubsidy(rec);
       const n=applySeries(rec);
       toast(isInv(rec)?`Opgeslagen als investering (${E2(rec.amount/rec.months)} per maand)${n?`, plus ${n} herhaling${n===1?'':'en'}`:''}`:'Opgeslagen');
     }});
@@ -1851,7 +1860,7 @@ function kortTableHtml(){
 }
 function kortAfter(first){
   const w=document.getElementById('kortWrap'); if(!w) return;
-  if(first){ const th=w.querySelector('th.ynow')||w.querySelector('thead th:nth-child(2)'); if(th){ const nm=w.querySelector('th.yname'); w.scrollLeft=Math.max(0,th.offsetLeft-(nm?nm.offsetWidth:0)-8); } }
+  if(first){ const center=()=>{ const th=w.querySelector('th.ynow')||w.querySelector('thead th:nth-child(2)'); if(!th) return; const nm=w.querySelector('th.yname'), nw=nm?nm.offsetWidth:0, r=w.getBoundingClientRect(), t=th.getBoundingClientRect(); w.scrollLeft=Math.max(0,w.scrollLeft+(t.left+t.width/2)-(r.left+nw+(w.clientWidth-nw)/2)); }; center(); requestAnimationFrame(center); }
   if(w._bound) return; w._bound=true;
   let busy=false;
   w.addEventListener('scroll',()=>{ if(busy) return;
@@ -2947,10 +2956,10 @@ function vInvesteringen(){
   const open_=o=>o.d>today||(o.t==='act'?isDue(o.x):expDue(o.x));
   const F=L.filter(o=>groteF==='alles'||(groteF==='toekomst'?open_(o):!open_(o))).sort((p,q)=>groteF==='verleden'?(p.d<q.d?1:-1):(p.d<q.d?-1:1));
   const row=({t,x,d})=>{ const inv=t==='act'&&isInv(x), n=inv?(+x.months||1):1, s0=ymI(d.slice(0,7)), done=Math.min(n,Math.max(0,c-s0+1)), fut=d>today;
-    const how=n>1?`<span class="badge d">afschrijven ${n} mnd</span><div class="small muted">${E2(x.amount/n)} p/m</div>`:'<span class="badge">in één keer</span>';
+    const how=n>1?`<span class="badge d">afschrijven ${n} mnd</span><div class="small muted">${E2((x.amount-(+x.subAmt||0))/n)} p/m</div>`:'<span class="badge">in één keer</span>';
     const due=t==='act'?isDue(x):expDue(x);
     const st=due?`<span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="${t}" data-id="${x.id}">Betaald?</button>`:fut?'<span class="badge">gepland</span>':n>1?(done>=n?'<span class="badge g">afgeschreven</span>':`<span class="badge">${done}/${n}</span><div class="small muted">nog ${E(x.amount-x.amount/n*done)}</div>`):'<span class="badge g">betaald</span>';
-    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}${x.payGroup?` · termijn ${x.payI}/${x.payN} van ${E(x.payTotal)}`:''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}${t==='act'?`<button class="btn ghost sm" data-a="terms" data-id="${x.id}" title="In meerdere keren betalen">Termijnen</button>`:''}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
+    return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}${x.payGroup?` · termijn ${x.payI}/${x.payN} van ${E(x.payTotal)}`:''}${x.subAmt?` · subsidie ${E(x.subAmt)} (${dNl(x.subDate)}), netto ${E(x.amount-x.subAmt)}`:''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}${t==='act'?`<button class="btn ghost sm" data-a="terms" data-id="${x.id}" title="In meerdere keren betalen">Termijnen</button>`:''}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
   const thisM=sum(S.actuals.map(a=>deprIn(a,curYm())));
   const cnt=k=>L.filter(o=>k==='alles'||(k==='toekomst'?open_(o):!open_(o))).length;
   const card=`<div class="row" style="margin-bottom:8px"><span class="spacer"></span><div class="toggle">${[['toekomst','Gepland'],['verleden','Betaald'],['alles','Alles']].map(([k,l])=>`<button data-a="groteF" data-v="${k}" class="${groteF===k?'on':''}">${l} (${cnt(k)})</button>`).join('')}</div></div>${F.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-all"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th>Status</th><th></th></tr>${F.map(row).join('')}</table></div>`:'<p class="muted">Niets gevonden.</p>'}`;
@@ -3364,7 +3373,7 @@ const HELP={
   <p class="ugp"><b>Uitgangspunten</b></p><ul><li><b>Planning en Vrij geld:</b> een grote uitgave telt volledig mee in de maand van betaling, want dan gaat het geld van je rekening.</li>
   <li><b>Analyse en Maandoverzicht:</b> kies per uitgave <b>in één keer</b> (bijvoorbeeld een vakantie) of <b>afschrijven</b> over een aantal maanden (bijvoorbeeld een keuken over 120 maanden = 1/120 per maand). Zo vertekent één grote aankoop je maanduitgaven niet.</li>
   <li>Grote uitgaven tellen <b>niet</b> mee in het gemiddelde van de planning; anders zouden ze dubbel tellen.</li>
-  <li><b>Herhalen:</b> bijvoorbeeld elke 8 jaar een auto, met een prijsstijging per jaar.</li><li><b>Termijnen:</b> betaal je in meerdere keren (aanbetaling en rest bij levering)? Klik op <b>Termijnen</b> en geef per betaling de datum en het bedrag. Elke termijn telt dan in de maand waarin hij betaald wordt, en wordt apart bevestigd.</li>
+  <li><b>Herhalen:</b> bijvoorbeeld elke 8 jaar een auto, met een prijsstijging per jaar.</li><li><b>Subsidie:</b> krijg je later geld terug (bijvoorbeeld subsidie op een warmtepomp)? Vul bij de uitgave het bedrag en de verwachte datum in. De app boekt de subsidie als gekoppelde inkomst op die datum en schrijft alleen het nettobedrag af.</li><li><b>Termijnen:</b> betaal je in meerdere keren (aanbetaling en rest bij levering)? Klik op <b>Termijnen</b> en geef per betaling de datum en het bedrag. Elke termijn telt dan in de maand waarin hij betaald wordt, en wordt apart bevestigd.</li>
   <li><b>Bijlagen (📎):</b> foto's of pdf's van offertes, facturen en garantiebewijzen, versleuteld opgeslagen. Maximaal 15 MB per bestand.</li></ul>
   <p><i>Voorbeeld:</i> een vloer van €15.000 over 15 jaar = €83 per maand in Analyse; in de planning de volle €15.000 in de maand van betaling.</p>`],
  maand:['Maandoverzicht',`<p>Eén maand in detail: verwachte en werkelijke bedragen naast elkaar. Ze worden nooit bij elkaar opgeteld.</p>
@@ -3508,7 +3517,7 @@ document.addEventListener('click',e=>{
     case 'mNext': selYm=iYm(ymI(selYm||curYm())+1); render(); break;
     case 'addAct': actualForm(k,null,view==='maand'?selYm:(view==='uitgaven'||view==='inkomsten')?invYm():null); break;
     case 'editAct': { const x=S.actuals.find(z=>z.id===id); actualForm(x.kind,x); break; }
-    case 'delAct': { const x=S.actuals.find(z=>z.id===id); confirmBox('Dit bedrag wordt verwijderd.'+((x&&x.att&&x.att.length)?` De ${x.att.length===1?'bijlage wordt':x.att.length+' bijlagen worden'} ook verwijderd.`:''),()=>{ attDelAll(x); S.actuals=S.actuals.filter(z=>z.id!==id); }); break; }
+    case 'delAct': { const x=S.actuals.find(z=>z.id===id); confirmBox('Dit bedrag wordt verwijderd.'+((x&&x.att&&x.att.length)?` De ${x.att.length===1?'bijlage wordt':x.att.length+' bijlagen worden'} ook verwijderd.`:'')+(x&&x.subAmt?' De gekoppelde subsidie ook.':'')+(x&&x.subOf?' (Dit is de subsidie van een uitgave; bij die uitgave wordt de subsidie ook weggehaald.)':''),()=>{ attDelAll(x); S.actuals=S.actuals.filter(z=>z.id!==id&&z.subOf!==id); if(x&&x.subOf){ const p=S.actuals.find(z=>z.id===x.subOf); if(p){ delete p.subAmt; delete p.subDate; } } }); break; }
     case 'att': attModal(id); break;
     case 'todo': todoGo(b.dataset.i); break;
     case 'unx': unxModal(b.dataset.ym); break;
