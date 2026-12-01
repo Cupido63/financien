@@ -270,7 +270,17 @@ let S;
    Token, gebruikersnaam en repository staan alleen in deze browser (localStorage). */
 const CFG_KEY='hf-github-config', CACHE_KEY='hf-cache';
 let CFG=null, dbState='laden', remoteSha=null, lastJson=null, saveTimer=null, saving=false, dirty=false, CRYPTO=null;
-function normalize(){ S.settings.noInvCats ||= []; S.subCats ||= {}; S.settings.persons ||= {}; S.settings.workCats ||= ['Salaris']; S.settings.aowLater ??= 3; S.planned ||= [];
+function shadowFix(){ // maandbedrag op categorieniveau naast subcategorieën: telde wel mee, maar was onzichtbaar → zichtbaar maken als subcategorie
+  const key=a=>a.kind+'|'+a.date.slice(0,7)+'|'+a.cat, hasSub=new Set(S.actuals.filter(a=>a.grid&&a.monthTotal==null&&a.sub).map(key)), out=[];
+  for(const a of S.actuals){ if(!a.grid||a.monthTotal!=null||a.sub||!hasSub.has(key(a))||!(+a.amount)) continue;
+    const SUBN='Zonder onderverdeling', ex=S.actuals.find(b=>b!==a&&b.grid&&b.monthTotal==null&&b.kind===a.kind&&b.cat===a.cat&&b.sub===SUBN&&b.date.slice(0,7)===a.date.slice(0,7));
+    out.push({kind:a.kind,ym:a.date.slice(0,7),cat:a.cat,amount:+a.amount});
+    if(ex){ ex.amount=Math.round((+ex.amount + +a.amount)*100)/100; a._del=true; } else { a.sub=SUBN; a.note=SUBN; } }
+  if(out.length){ S.actuals=S.actuals.filter(a=>!a._del); S.settings.shadowList=[...(S.settings.shadowList||[]),...out]; }
+  return out.length; }
+function normalize(){ if(!S.settings.shadowMig && S.actuals){ shadowFix(); S.settings.shadowMig=1; }
+  if(!S.settings.planMig && S.actuals){ const t=todayStr(), wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10); for(const a of S.actuals){ if(a.grid||a.monthTotal!=null) continue; if(a.date>t || (a.date>=wk && a.planned==null)) a.planned=true; } S.settings.planMig=1; }
+  S.settings.noInvCats ||= []; S.subCats ||= {}; S.settings.persons ||= {}; S.settings.workCats ||= ['Salaris']; S.settings.aowLater ??= 3; S.planned ||= [];
   /* Eenmalige omzetting: "Geplande uitgaven" worden investeringen met een datum in de toekomst */
   if(S.planned.length){ const cy=curY();
     const cat=['Overig',...S.expCats].find(c=>S.expCats.includes(c)&&!S.settings.noInvCats.includes(c))||S.expCats[0];
@@ -665,6 +675,8 @@ function dueIn(r, ym){
   return (i-s)%(+r.freq||1)===0;
 }
 const noInv = cat => (S.settings.noInvCats||[]).includes(cat);
+const isDue = a => !!(a && a.planned && !a.paid && !a.grid && a.date<=todayStr());
+const expDue = e => !!(e && e.ym<curYm());
 const isInv = a => a.kind==='uit' && !a.grid && a.amount > S.settings.threshold && !a.regular && !noInv(a.cat);
 function deprIn(a, ym){
   if(!isInv(a)) return 0; const s=ymI(a.date.slice(0,7)), n=Math.max(1,+a.months||1), i=ymI(ym);
@@ -924,8 +936,8 @@ function prognosis(){
   /* Rest van het lopende jaar: volgende maand t/m december, plus losse uitgaven met een datum na vandaag in dit jaar */
   const cm=+curYm().slice(5,7), restM=12-cm; let rInc=0;
   for(let m=cm+1;m<=12;m++) for(const o of Object.values(expIncome(cy+'-'+pad(m)))) for(const x of Object.values(o)) rInc+=x;
-  const rOne=sum(S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&a.date>todayStr()&&a.date.slice(0,4)===String(cy)).map(a=>+a.amount))
-    + sum(S.expected.filter(e=>e.kind==='uit'&&e.ym>curYm()&&e.ym.slice(0,4)===String(cy)).map(e=>+e.amount));
+  const rOne=sum(S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&((a.date>todayStr()&&a.date.slice(0,4)===String(cy))||isDue(a))).map(a=>+a.amount))
+    + sum(S.expected.filter(e=>e.kind==='uit'&&((e.ym>curYm()&&e.ym.slice(0,4)===String(cy))||expDue(e))).map(e=>+e.amount));
   const fixNow=fixedNowAnnual(), rFix=restM?fixedInMonths(cy,cm+1,12)-fixNow*restM/12:0;
   /* Rendement: de eerste jaren per rekening (zelfde berekening als Planning per maand), daarna het percentage uit Instellingen */
   const RY=S.settings.rendYears??3, retY={};
@@ -1020,6 +1032,7 @@ function monthIncExp(ym){ const inM=a=>a.date.slice(0,7)===ym; let inc=0, exp=0,
   for(const a of S.actuals){ if(!inM(a)) continue; if(a.kind==='in'){ inc+=+a.amount; nIn++; } else if(isInv(a)) inv+=+a.amount; else if(a.monthTotal==null||a.grid){ exp+=+a.amount; nEx++; } }
   return {inc,exp,inv,nIn,nEx}; }
 function unxModal(ym){
+  const sg0=v=>(v<0?'−':'+')+E(Math.abs(v));
   const r=actualMonthRow(ym), from=ym+'-01', to=iYm(ymI(ym)+1)+'-01', prevYm=iYm(ymI(ym)-1), nextYm=iYm(ymI(ym)+1);
   const rkBy={}; for(const x of r.rkL) rkBy[x.txt]=x.amt;
   const sd=d=>d?dNl(d):'–';
@@ -1049,19 +1062,29 @@ function unxModal(ym){
   for(const n of nb){ if(Math.abs(un)>=100 && Math.sign(n.u)===-Math.sign(un) && Math.abs(un+n.u)<0.35*Math.max(Math.abs(un),Math.abs(n.u)))
     warn(`${mLong(n.m)} heeft bijna het tegenovergestelde verschil (${(n.u<0?'−':'+')+E(Math.abs(n.u))}). Dan is het waarschijnlijk een verschuiving: een saldo is ingevuld vóór of na een grote betaling of het salaris. Samen is het maar ${(un+n.u<0?'−':'+')+E(Math.abs(un+n.u))}.`); }
   if(ie.inv) ok(`Grote uitgaven: ${E(ie.inv)}. Controleer of de datum klopt met het moment van betalen.`);
+  for(const x of accRows){ const t=TYPES[x.a.type]; if(!t.waarde||!x.b||!x.e) continue; const fl=S.flows.filter(f=>f.acc===x.a.id&&f.date>x.b.date&&f.date<=x.e.date);
+    if(!fl.length && Math.abs(x.ch)>=500) warn(`${esc(accName(x.a))} veranderde ${sg0(x.ch)} zonder aan- of verkoop. De app telt dat als koerswinst of -verlies. Heb je geld bijgestort of opgenomen? Voer het in met <b>Aankoop / verkoop</b> (zonder het saldo opnieuw bij te werken); anders geeft dat precies dit verschil.`); }
+  { const dup=[]; for(const k of ['uit','in']){ const cats=new Set(S.actuals.filter(a=>a.kind===k&&!a.grid&&a.monthTotal==null&&!isInv(a)&&a.date.slice(0,7)===ym).map(a=>a.cat));
+      for(const c of cats){ const g=sum(S.actuals.filter(a=>a.kind===k&&a.grid&&a.monthTotal==null&&a.cat===c&&a.date.slice(0,7)===ym).map(a=>+a.amount)); if(g>0){ const l=sum(S.actuals.filter(a=>a.kind===k&&!a.grid&&a.monthTotal==null&&!isInv(a)&&a.cat===c&&a.date.slice(0,7)===ym).map(a=>+a.amount)); dup.push(`${esc(c)}: maandbedrag ${E(g)} + los ${E(l)}`); } } }
+    for(const k of ['uit','in']){ const zc=[...new Set(S.actuals.filter(a=>a.kind===k&&a.grid&&a.sub==='Zonder onderverdeling'&&a.date.slice(0,7)===ym).map(a=>a.cat))].filter(c=>S.actuals.some(a=>a.kind===k&&a.grid&&a.cat===c&&a.sub&&a.sub!=='Zonder onderverdeling'&&a.date.slice(0,7)===ym));
+      if(zc.length) warn(`${zc.map(esc).join(', ')}: naast de subcategorieën staat ook een bedrag "Zonder onderverdeling". Is dat het oude totaal van dezelfde uitgaven? Dan telt het dubbel: maak het leeg bij ${k==='in'?'Inkomsten':'Uitgaven'} → ${esc(mName(ym))}.`); }
+    { const mt=monthTotalRec(ym); if(mt && ie.inv) warn(`Je hebt een maandtotaal ingevuld (${E(mt.monthTotal)}). Dat geldt als totaal <b>zonder</b> grote uitgaven; de grote uitgaven (${E(ie.inv)}) komen er nog bij. Zit de grote uitgave al in het totaal van je afschrift? Dan telt hij dubbel.`); }
+    if(dup.length) warn(`Losse bedragen tellen óp bij het maandbedrag van dezelfde categorie: ${dup.join('; ')}. Zit het losse bedrag al in het maandbedrag (bijvoorbeeld overgenomen van je afschrift)? Dan telt het dubbel.`); }
   const big=accRows.filter(x=>Math.abs(x.ov)>=Math.max(500,Math.abs(un)*0.5)).sort((x,y)=>Math.abs(y.ov)-Math.abs(x.ov));
   const tr=x=>`<tr><td>${esc(accName(x.a))}${x.fl.length?`<div class="small" style="color:#b26b00">${x.fl.join(', ')}</div>`:''}</td><td class="n small">${x.b?E(x.b.value)+'<div class="muted">'+sd(x.b.date)+'</div>':'–'}</td><td class="n small">${x.e?E(x.e.value)+'<div class="muted">'+sd(x.e.date)+'</div>':'–'}</td><td class="n">${(x.ch<0?'−':'+')+E(Math.abs(x.ch))}</td><td class="n muted">${Math.abs(x.rk)>=1?(x.rk<0?'−':'+')+E(Math.abs(x.rk)):''}</td><td class="n" style="white-space:nowrap">${x.fl.length&&x.a.type!=='deposito'?`<button class="btn ghost sm" data-a="meas" data-id="${x.a.id}" data-date="${lastDay(ym)}">Saldo</button>`:''}</td></tr>`;
-  const sg=v=>(v<0?'−':'+')+E(Math.abs(v));
+  const sg=sg0;
+  const ent=k=>{ const by={}; for(const a of S.actuals) if(a.kind===k&&a.date.slice(0,7)===ym&&!isDue(a)){ const key=a.grid?(a.monthTotal!=null?'Rest van het maandtotaal':a.cat):(a.note||a.cat)+' ('+dNl(a.date)+(isInv(a)?', groot':', los')+')'; by[key]=(by[key]||0)+ +a.amount; } return Object.entries(by).filter(([,v])=>Math.abs(v)>=0.5).sort((a,b)=>b[1]-a[1]); };
   $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:760px"><h3>Verschil in ${esc(mLong(ym))} uitzoeken</h3>
   <table style="margin-bottom:10px"><tr><td>Verandering van al je saldi samen</td><td class="n">${sg(dV)}</td></tr>
   <tr><td>− rente en koers</td><td class="n">${sg(-r.rk)}</td></tr>
   <tr><td><b>= geld erin min geld eruit, volgens je saldi</b></td><td class="n"><b>${sg(dV-r.rk)}</b></td></tr>
   <tr><td>Ingevoerd: inkomsten ${E(ie.inc)} − uitgaven ${E(ie.exp)}${ie.inv?` − grote uitgaven ${E(ie.inv)}`:''}</td><td class="n">${sg(net)}</td></tr>
   <tr class="tot"><td>Niet verklaard</td><td class="n" style="color:#b26b00"><b>${sg(un)}</b></td></tr></table>
-  <p class="small muted" style="margin-top:0">${un>0?'Je saldi stegen méér dan je invoer verklaart: meestal ontbrekende of te lage <b>inkomsten</b>, of een saldo van de maand ervoor dat te laag of te oud is.':'Je saldi stegen minder (of daalden meer) dan je invoer verklaart: meestal ontbrekende of te lage <b>uitgaven</b>, of een saldo dat te vroeg is ingevuld.'}</p>
+  <p class="small muted" style="margin-top:0">${un>0?'Je saldi deden het <b>beter</b> dan je invoer zegt. Mogelijke oorzaken: <b>inkomsten ontbreken</b>, of <b>uitgaven staan dubbel of te hoog</b>, of een aankoop van beleggingen/crypto staat niet als Aankoop, of een saldo is te vroeg of te laat ingevuld.':'Je saldi deden het <b>slechter</b> dan je invoer zegt. Mogelijke oorzaken: <b>uitgaven ontbreken</b>, of <b>inkomsten staan dubbel of te hoog</b>, of geld ging naar een rekening die niet in de app staat (bijv. lijfrente, creditcard), of een saldo is te vroeg of te laat ingevuld.'}</p>
   <h3 style="font-size:15px;margin:14px 0 6px">Controles</h3><ul style="margin:0 0 10px;padding-left:18px;line-height:1.6">${C.join('')}</ul>
   ${big.length?`<p class="small">Grootste beweging buiten rente: ${big.slice(0,3).map(x=>'<b>'+esc(accName(x.a))+'</b> '+sg(x.ov)).join(', ')}. Overboekingen tussen eigen rekeningen vallen tegen elkaar weg; alleen wat er netto bij- of afkomt telt.</p>`:''}
   <details><summary style="cursor:pointer;font-weight:600">Saldi per rekening</summary><div class="tablewrap"><table><tr><th>Rekening</th><th class="n">Eind ${esc(mName(prevYm))}</th><th class="n">Eind ${esc(mName(ym))}</th><th class="n">Verandering</th><th class="n">Rente/koers</th><th></th></tr>${accRows.map(tr).join('')}</table></div></details>
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Alles wat is ingevoerd in ${esc(mName(ym))} (leg naast je afschriften)</summary><div class="grid g2" style="gap:12px;margin-top:8px">${['in','uit'].map(k=>{ const L=ent(k); return `<div><b>${k==='in'?'Inkomsten':'Uitgaven'}</b>${L.length?`<table>${L.map(([t,v])=>`<tr><td class="small">${esc(t)}</td><td class="n small">${E2(v)}</td></tr>`).join('')}<tr class="tot"><td>Totaal</td><td class="n">${E2(sum(L.map(x=>x[1])))}</td></tr></table>`:'<p class="muted small">Niets ingevoerd.</p>'}</div>`; }).join('')}</div></details>
   <div class="actions"><button class="btn sec" id="unxInv">Naar Invoeren ${esc(mName(ym))}</button><span class="spacer"></span><button class="btn" id="unxClose">Sluiten</button></div></div></div>`;
   $('#unxClose').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
   $('#unxInv').onclick=()=>{ closeModal(); gridYm=ym; invView='maand'; invKind=ie.nIn?'uit':'in'; invMode=null; if(location.hash==='#invoer') render(); else location.hash='#invoer'; };
@@ -1078,7 +1101,7 @@ function unexplHints(ym,u){
   for(const m of (st.missing||[])) H.push('Geen saldo bekend: '+(m.name||m));
   const depN=new Set(S.accounts.filter(a=>a.type==='deposito'||(a.type==='goud'&&a.gram)).map(a=>a.name));
   for(const m of (st.stale||[]).filter(m=>!depN.has(m.name))) H.push('Saldo niet bijgewerkt deze maand: '+(m.name?m.name+(m.date?' (laatst '+dNl(m.date)+')':''):m));
-  H.push(u>0?'Positief verschil: vaak ontbrekende of te lage inkomsten, of een saldo dat pas nu is bijgewerkt':'Negatief verschil: vaak ontbrekende of te lage uitgaven, of een saldo dat pas nu is bijgewerkt');
+  H.push(u>0?'Positief verschil: je saldi deden het beter dan je invoer. Vaak ontbrekende inkomsten, of uitgaven die dubbel of te hoog zijn ingevoerd':'Negatief verschil: je saldi deden het slechter dan je invoer. Vaak ontbrekende uitgaven, of inkomsten die dubbel of te hoog zijn ingevoerd');
   return H;
 }
 function totalRend(y){
@@ -1328,7 +1351,7 @@ function applySeries(rec){
   rec.series ||= uid(); let n=0;
   for(let k=1;;k++){ const d=addYearsIso(rec.date,k*rec.repYears); if(+d.slice(0,4)>rec.repUntil) break;
     const f=Math.pow(1+(+rec.repInfl||0)/100,k*rec.repYears);
-    S.actuals.push({id:uid(),kind:'uit',cat:rec.cat,sub:rec.sub||'',date:d,amount:Math.round(rec.amount*f),note:rec.note,months:rec.months,series:rec.series,rep:true,repYears:rec.repYears,repUntil:rec.repUntil,repInfl:rec.repInfl}); n++; }
+    S.actuals.push({id:uid(),planned:d>todayStr()||undefined,kind:'uit',cat:rec.cat,sub:rec.sub||'',date:d,amount:Math.round(rec.amount*f),note:rec.note,months:rec.months,series:rec.series,rep:true,repYears:rec.repYears,repUntil:rec.repUntil,repInfl:rec.repInfl}); n++; }
   return n;
 }
 function actualForm(kind, a, presetYm){
@@ -1356,6 +1379,7 @@ function actualForm(kind, a, presetYm){
       if(o.months!=null && (o.months<1||!Number.isFinite(o.months))) return 'Het aantal maanden moet minimaal 1 zijn.';
       if(o.months) o.months=Math.round(o.months);
       const rec=Object.assign(isNew?{id:uid(),kind}:a, o);
+      if(!rec.grid){ if(rec.date>todayStr()){ rec.planned=true; delete rec.paid; } else if(isNew){ delete rec.planned; } }
       if(!(o.amount>th) || noInv(o.cat)) { delete rec.regular; delete rec.months; }
       if(o.rep && isInv(rec)){
         if(!(o.repYears>=1)) return 'Vul bij "Om de hoeveel jaar" minimaal 1 in.';
@@ -1472,6 +1496,9 @@ function todoItems(){
     if(!m){ T.push({ic:'💶',t:`Saldo invoeren: ${a.name}`,d:'Nog nooit een saldo ingevoerd; telt niet mee in je vermogen.',a:'meas',id:a.id}); continue; }
     if(a.type!=='deposito' && !(a.type==='goud'&&a.gram) && daysBetween(m.date,today)>45) T.push({ic:'💶',t:`Saldo bijwerken: ${a.name}`,d:`Laatst ingevoerd op ${dNl(m.date)}.`,a:'meas',id:a.id}); }
   for(const a of S.accounts){ if(a.closed) continue; const e=a.type==='lijfrente'?a.lfDepEnd:endDateOf(a); if(e && e>=today && daysBetween(today,e)<=60) T.push({ic:'📅',t:`${a.name} loopt af op ${dNl(e)}`,d:'Bedenk wat je met het geld doet en pas zo nodig de rekening aan.',h:'#rekeningen'}); }
+  if((S.settings.shadowList||[]).length) T.push({ic:'🔎',t:`${S.settings.shadowList.length} maandbedrag${S.settings.shadowList.length===1?'':'en'} zonder onderverdeling gevonden`,d:'Ze telden al mee, maar waren onzichtbaar omdat er ook subcategorieën waren. Ze staan nu als subcategorie "Zonder onderverdeling". Controleer of ze dubbel zijn.',a:'shadowList'});
+  for(const a of S.actuals) if(isDue(a)) T.push({ic:'❓',t:`${a.kind==='in'?'Ontvangen':'Betaald'}? ${a.note||a.cat} (${dNl(a.date)}, ${E(a.amount)})`,d:`Gepland op ${dNl(a.date)}, nog niet bevestigd. Tot je het bevestigt, telt de planning het als nog te ${a.kind==='in'?'ontvangen':'betalen'}.`,a:'payAsk',pt:'act',id:a.id});
+  for(const e of S.expected) if(expDue(e)) T.push({ic:'❓',t:`${e.kind==='in'?'Ontvangen':'Betaald'}? ${e.note||e.cat} (verwacht ${mLong(e.ym)}, ${E(e.amount)})`,d:'Verwachting uit een voorbije maand. Bevestig, kies een nieuwe datum of verwijder hem.',a:'payAsk',pt:'exp',id:e.id});
   for(const [k,lbl,ic] of [['in','Inkomsten','💰'],['uit','Uitgaven','🧾']]){ const miss=[];
     for(let i=ymI(showFrom()+'-01');i<c;i++){ const ym=iYm(i); if(!S.actuals.some(x=>x.kind===k&&x.date.slice(0,7)===ym&&!isInv(x))) miss.push(ym); }
     if(miss.length===1) T.push({ic,t:`${lbl} van ${mLong(miss[0])} invullen`,d:`Nog geen werkelijke ${lbl.toLowerCase()} voor deze maand.`,h:'#invoer',ym:miss[0],kind:k});
@@ -1490,6 +1517,8 @@ function todoCard(){
 function todoGo(i){ const x=todoItems()[+i]; if(!x) return;
   if(x.a==='meas'){ measForm(accById(x.id)); return; }
   if(x.a==='ldirGrant'){ ldirGrant(); return; }
+  if(x.a==='payAsk'){ payAsk(x.pt,x.id); return; }
+  if(x.a==='shadowList'){ shadowModal(); return; }
   if(x.ym){ gridYm=x.ym; invView='maand'; invKind=x.kind||'uit'; invMode=null; }
   if(x.sec) setSec=x.sec; if(x.an) anSec=x.an;
   if(x.h){ if(location.hash===x.h) render(); else location.hash=x.h; window.scrollTo(0,0); }
@@ -1578,6 +1607,7 @@ function vrijPlan(H){
   for(let k=0;k<=H;k++){
     const ym=iYm(c+k), y=+ym.slice(0,4), m=+ym.slice(5,7), infF=Math.pow(1+S.settings.infl/100,Math.max(0,(c+k-ymI(curYm()))/12));
     const after=d=>d.slice(0,7)===ym && (k>0 || d>today);
+    if(k===0){ for(const a of S.actuals) if(a.kind==='uit'&&a.monthTotal==null&&isDue(a)) events.push({date:today,txt:(a.note||a.cat)+' (nog niet bevestigd)',amt:-a.amount,kind:isInv(a)?'aankoop':'uitgave'}); for(const e of S.expected) if(e.kind==='uit'&&expDue(e)) events.push({date:today,txt:'Verwacht: '+(e.note||e.cat)+' (nog niet bevestigd)',amt:-e.amount,kind:'uitgave'}); }
     const events=[];
     let inc=0, exp=0;
     if(k>0 && vrijFlows){
@@ -1626,9 +1656,9 @@ const isOnceRec = r => r.end && r.end===r.start;
 function curRest(){
   const ym=curYm(), today=todayStr(), incI=[], expI=[], inv=[];
   for(const r of S.recurring) if(r.kind==='in' && isOnceRec(r) && r.start===ym) incI.push({txt:r.name+(r.person?' ('+r.person+')':'')+' (verwacht)',amt:+r.amount});
-  for(const e of S.expected) if(e.ym===ym) (e.kind==='in'?incI:expI).push({txt:(e.note||e.cat)+' (verwacht)',amt:+e.amount});
-  for(const a of S.actuals) if(!a.grid && a.date.slice(0,7)===ym && a.date>today){ const it={txt:(a.note||a.cat)+' ('+dNl(a.date)+', nog te betalen)',amt:+a.amount};
-    if(a.kind==='in') { it.txt=(a.note||a.cat)+' ('+dNl(a.date)+', nog te ontvangen)'; incI.push(it); } else if(a.monthTotal==null) (isInv(a)?inv:expI).push(it); }
+  for(const e of S.expected) if(e.ym===ym||expDue(e)) (e.kind==='in'?incI:expI).push({txt:(e.note||e.cat)+(expDue(e)?' (verwacht '+mLong(e.ym)+', nog niet bevestigd)':' (verwacht)'),amt:+e.amount});
+  for(const a of S.actuals) if(!a.grid && ((a.date.slice(0,7)===ym && a.date>today) || isDue(a))){ const due=isDue(a), it={txt:(a.note||a.cat)+' ('+dNl(a.date)+(due?', gepland, nog niet bevestigd)':', nog te betalen)'),amt:+a.amount};
+    if(a.kind==='in') { it.txt=(a.note||a.cat)+' ('+dNl(a.date)+(due?', gepland, nog niet bevestigd)':', nog te ontvangen)'); incI.push(it); } else if(a.monthTotal==null) (isInv(a)?inv:expI).push(it); }
   const mat=sum(openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today&&m.date.slice(0,7)===ym).map(m=>m.amount));
   const net=sum(incI.map(x=>x.amt))-sum(expI.map(x=>x.amt))-sum(inv.map(x=>x.amt));
   return {incI,expI,inv,net,mat};
@@ -1636,7 +1666,7 @@ function curRest(){
 function actualMonthRow(ym){
   const prev=iYm(ymI(ym)-1), sb=monthStatus(prev), se=monthStatus(ym), isCur=ym===curYm(), today=todayStr();
   // lopende maand: losse bedragen tot en met vandaag als werkelijk, de rest van de maand als verwacht; eindvermogen = saldi van nu ± die rest
-  const inM=a=>a.date.slice(0,7)===ym && (a.grid || !isCur || a.date<=today);
+  const inM=a=>a.date.slice(0,7)===ym && !isDue(a) && (a.grid || !isCur || a.date<=today);
   const incR=S.actuals.filter(a=>a.kind==='in'&&a.grid&&inM(a)), incN=S.actuals.filter(a=>a.kind==='in'&&!a.grid&&inM(a));
   const expR=S.actuals.filter(a=>a.kind==='uit'&&a.grid&&!isInv(a)&&inM(a)), expN=S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&!isInv(a)&&inM(a));
   const invs=S.actuals.filter(a=>isInv(a)&&inM(a));
@@ -1664,8 +1694,8 @@ function payoutMonths(a,fromYm,toYm){
 /* Grote en incidentele uitgaven in een toekomstige maand (k=1: ook de rest van deze maand) */
 function futureOutflowItems(ym,k){
   const today=todayStr(), inM=d=> k===1 ? (d>today && d.slice(0,7)<=ym) : d.slice(0,7)===ym;
-  return [...S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&inM(a.date)).map(a=>({txt:a.note||a.cat,amt:+a.amount,inv:isInv(a),ym:a.date.slice(0,7)})),
-          ...S.expected.filter(e=>e.kind==='uit'&&(e.ym===ym||(k===1&&e.ym===curYm()))).map(e=>({txt:e.note||e.cat,amt:+e.amount,inv:false,ym:e.ym}))];
+  return [...S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&(inM(a.date)||(k===1&&isDue(a)))).map(a=>({txt:a.note||a.cat,amt:+a.amount,inv:isInv(a),ym:a.date.slice(0,7)})),
+          ...S.expected.filter(e=>e.kind==='uit'&&(e.ym===ym||(k===1&&(e.ym===curYm()||expDue(e))))).map(e=>({txt:e.note||e.cat,amt:+e.amount,inv:false,ym:e.ym}))];
 }
 function futureOutflow(ym,k){ return sum(futureOutflowItems(ym,k).map(x=>x.amt)); }
 /* Correcties op het rendement:
@@ -2451,7 +2481,7 @@ function embed(f){ window._embed=true; try{ return f(); } finally{ window._embed
 function zoekHits(kind,q){ q=String(q||'').trim().toLowerCase(); if(q.length<2) return null;
   const m=(...xs)=>xs.some(x=>String(x||'').toLowerCase().includes(q)) || String(q).replace(/[.,€\s]/g,'')!=='' && xs.some(x=>typeof x==='number'&&String(Math.round(x)).includes(q.replace(/[.,€\s]/g,'')));
   const H=[];
-  for(const a of S.actuals) if(a.kind===kind && !a.grid && a.monthTotal==null && m(a.note,a.cat,a.sub,+a.amount)) H.push({d:a.date,txt:a.note||a.cat,sub:a.cat+(a.sub?' › '+a.sub:''),amt:+a.amount,badge:isInv(a)&&(+a.months||1)>1?`afschrijven ${a.months} mnd`:(a.date>todayStr()?'gepland':'los'),ed:'editAct',del:'delAct',id:a.id});
+  for(const a of S.actuals) if(a.kind===kind && !a.grid && a.monthTotal==null && m(a.note,a.cat,a.sub,+a.amount)) H.push({d:a.date,txt:a.note||a.cat,sub:a.cat+(a.sub?' › '+a.sub:''),amt:+a.amount,badge:isDue(a)?'nog niet bevestigd':isInv(a)&&(+a.months||1)>1?`afschrijven ${a.months} mnd`:(a.date>todayStr()?'gepland':'los'),ed:'editAct',del:'delAct',id:a.id});
   for(const r of S.recurring) if(r.kind===kind && m(r.name,r.cat,r.person,+r.amount)) H.push({d:r.start+'-01',txt:r.name,sub:r.cat+(r.person?' · '+r.person:''),amt:+r.amount,badge:isOnceRec(r)?'eenmalig':'vast · '+mName(r.start)+' – '+(r.end?mName(r.end):'doorlopend'),ed:'editRec',del:'delRec',id:r.id});
   for(const e of S.expected) if(e.kind===kind && m(e.note,e.cat,+e.amount)) H.push({d:lastDay(e.ym),txt:e.note||e.cat,sub:e.cat,amt:+e.amount,badge:'verwachting',ed:'editExp',del:'delExp',id:e.id});
   return H.sort((x,y)=>x.d<y.d?1:-1).slice(0,60); }
@@ -2462,7 +2492,7 @@ function blk(key,title,count,inner,extra=''){ const open=openBlk[key]??false;
   return `<details class="card" data-blk="${key}" ${open?'open':''} ontoggle="openBlk['${key}']=this.open"><summary style="cursor:pointer;font-weight:700;font-size:16px;display:flex;align-items:center;gap:8px">${title} <span class="badge">${count}</span><span class="spacer" style="flex:1"></span>${extra}</summary><div style="margin-top:10px">${inner}</div></details>`; }
 function monthLoose(kind,ym){ const L=S.actuals.filter(a=>a.kind===kind&&!a.grid&&a.monthTotal==null&&a.date.slice(0,7)===ym).sort((a,b)=>a.date<b.date?-1:1);
   return `<div class="card"><div class="row"><h2 style="margin:0">${kind==='uit'?'Losse en grote uitgaven':'Losse inkomsten'} in ${mLong(ym)}</h2><span class="spacer"></span><button class="btn sm sec" data-a="addAny" data-k="${kind}">${kind==='uit'?'+ Uitgave':'+ Inkomst'}</button></div>
-  ${L.length?`<div class="tablewrap"><table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${L.map(a=>{ const n=isInv(a)?(+a.months||1):1; return `<tr><td style="white-space:nowrap">${dNl(a.date)}</td><td>${esc(a.note||a.cat)}<div class="small muted">${esc(a.cat)}${a.sub?' › '+esc(a.sub):''}</div></td><td class="n">${E2(a.amount)}</td><td>${kind==='uit'?(n>1?`<span class="badge d">afschrijven ${n} mnd</span>`:'<span class="badge">in één keer</span>'):''}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`; }).join('')}</table></div>`:`<p class="muted small" style="margin-top:8px">Geen losse ${kind==='uit'?'of grote uitgaven':'inkomsten'} in deze maand.</p>`}</div>`; }
+  ${L.length?`<div class="tablewrap"><table style="margin-top:10px"><tr><th>Datum</th><th>Omschrijving</th><th class="n">Bedrag</th><th>Telt mee</th><th></th></tr>${L.map(a=>{ const n=isInv(a)?(+a.months||1):1; return `<tr><td style="white-space:nowrap">${dNl(a.date)}</td><td>${esc(a.note||a.cat)}<div class="small muted">${esc(a.cat)}${a.sub?' › '+esc(a.sub):''}</div></td><td class="n">${E2(a.amount)}</td><td>${kind==='uit'?(n>1?`<span class="badge d">afschrijven ${n} mnd</span>`:'<span class="badge">in één keer</span>'):''}${isDue(a)?` <span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="act" data-id="${a.id}">Betaald?</button>`:a.date>todayStr()?' <span class="badge">gepland</span>':''}</td><td class="n" style="white-space:nowrap">${attBtn(a)}<button class="btn ghost sm" data-a="editAct" data-id="${a.id}">Bewerk</button><button class="btn ghost sm" data-a="delAct" data-id="${a.id}">✕</button></td></tr>`; }).join('')}</table></div>`:`<p class="muted small" style="margin-top:8px">Geen losse ${kind==='uit'?'of grote uitgaven':'inkomsten'} in deze maand.</p>`}</div>`; }
 function vUitIn(kind){
   invKind=kind; const isU=kind==='uit', ym=invYm(), today=todayStr();
   const grid=embed(vInvoer);
@@ -2474,15 +2504,42 @@ function vUitIn(kind){
   ${grid}
   ${invView==='maand'?monthLoose(kind,ym):''}`;
   h+=blk('vast-'+kind,isU?'Vaste lasten':'Vaste inkomsten',nVast,embed(()=>vVast(kind)),`<button class="btn sm sec" data-a="addRec" data-k="${kind}" onclick="event.preventDefault()">${isU?'+ Vaste last':'+ Vaste inkomst'}</button>`);
-  if(isU){ const nF=S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&a.date>today).length+S.expected.filter(e=>e.kind==='uit').length;
+  if(isU){ const nF=S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&(a.date>today||isDue(a))).length+S.expected.filter(e=>e.kind==='uit').length;
     h+=blk('grote','Grote uitgaven (gepland en betaald)',nF+' gepland',embed(vInvesteringen)); }
   else { const G=[...S.recurring.filter(r=>r.kind==='in'&&isOnceRec(r)&&r.start>curYm()).map(r=>({d:r.start+'-01',txt:r.name,sub:r.cat+(r.person?' · '+r.person:''),amt:+r.amount,ed:'editRec',del:'delRec',id:r.id})),
-      ...S.expected.filter(e=>e.kind==='in'&&e.ym>curYm()).map(e=>({d:lastDay(e.ym),txt:e.note||e.cat,sub:e.cat,amt:+e.amount,ed:'editExp',del:'delExp',id:e.id})),
-      ...S.actuals.filter(a=>a.kind==='in'&&!a.grid&&a.date>today).map(a=>({d:a.date,txt:a.note||a.cat,sub:a.cat,amt:+a.amount,ed:'editAct',del:'delAct',id:a.id}))].sort((x,y)=>x.d<y.d?-1:1);
+      ...S.expected.filter(e=>e.kind==='in'&&(e.ym>curYm()||expDue(e))).map(e=>({d:lastDay(e.ym),txt:e.note||e.cat,sub:e.cat,amt:+e.amount,ed:'editExp',del:'delExp',id:e.id})),
+      ...S.actuals.filter(a=>a.kind==='in'&&!a.grid&&(a.date>today||isDue(a))).map(a=>({d:a.date,txt:a.note||a.cat,sub:a.cat,amt:+a.amount,ed:'editAct',del:'delAct',id:a.id}))].sort((x,y)=>x.d<y.d?-1:1);
     h+=blk('gepl-in','Gepland: eenmalige inkomsten',G.length,G.length?`<div class="tablewrap"><table><tr><th>Wanneer</th><th>Omschrijving</th><th class="n">Bedrag</th><th></th></tr>${G.map(g=>`<tr><td>${mLong(g.d.slice(0,7))}</td><td>${esc(g.txt)}<div class="small muted">${esc(g.sub)}</div></td><td class="n">${E2(g.amt)}</td><td class="n" style="white-space:nowrap"><button class="btn ghost sm" data-a="${g.ed}" data-id="${g.id}">Bewerk</button><button class="btn ghost sm" data-a="${g.del}" data-id="${g.id}">✕</button></td></tr>`).join('')}</table></div>`:'<p class="muted small">Geen geplande eenmalige inkomsten. Voeg ze toe met + Inkomst → Eenmalig, met een datum in de toekomst.</p>');
     h+=blk('perpers','Per persoon, komende 30 jaar','grafiek',embed(vInkomen)); }
   return h; }
 const vUitgaven=()=>vUitIn('uit'), vInkomsten=()=>vUitIn('in');
+function shadowModal(){ const L=(S.settings.shadowList||[]).slice().sort((a,b)=>a.ym<b.ym?-1:1);
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:620px"><h3>Maandbedragen zonder onderverdeling</h3>
+  <p class="small">In deze maanden stond bij een categorie een totaalbedrag én bedragen per subcategorie. Op het scherm zag je alleen de subcategorieën, maar in de berekeningen telde het totaal ook mee. Dat kan een <b>niet verklaard</b> verschil geven (te hoge ${'uitgaven'}).</p>
+  <p class="small">Ze staan nu zichtbaar als subcategorie <b>Zonder onderverdeling</b>. Is het bedrag dubbel (al verdeeld over de subcategorieën)? Maak het vakje dan leeg. Klopt het wel? Laat het staan of verdeel het.</p>
+  <div class="tablewrap"><table><tr><th>Maand</th><th>Soort</th><th>Categorie</th><th class="n">Bedrag</th><th></th></tr>${L.map(x=>`<tr><td>${mLong(x.ym)}</td><td>${x.kind==='in'?'Inkomsten':'Uitgaven'}</td><td>${esc(x.cat)}</td><td class="n">${E2(x.amount)}</td><td class="n"><button class="btn ghost sm" data-a="shGo" data-ym="${x.ym}" data-k="${x.kind}">Bekijken</button></td></tr>`).join('')}</table></div>
+  <div class="actions"><button class="btn ghost" id="shDone">Gecontroleerd, uit Te doen halen</button><span class="spacer"></span><button class="btn" id="shX">Sluiten</button></div></div></div>`;
+  $('#shX').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+  $('#shDone').onclick=()=>{ delete S.settings.shadowList; closeModal(); save(); render(); }; }
+function payAsk(t,id){
+  const x=t==='exp'?S.expected.find(e=>e.id===id):S.actuals.find(a=>a.id===id); if(!x) return;
+  const isIn=x.kind==='in', when=t==='exp'?mLong(x.ym):dNl(x.date), def=t==='exp'?(lastDay(x.ym)<todayStr()?lastDay(x.ym):todayStr()):(x.date<=todayStr()?x.date:todayStr());
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:480px"><h3>${isIn?'Ontvangen':'Betaald'}? ${esc(x.note||x.cat)}</h3>
+  <p class="small">${t==='exp'?'Verwacht in':'Gepland op'} <b>${esc(when)}</b>: <b>${E2(x.amount)}</b>${x.cat?' · '+esc(x.cat):''}.</p>
+  <div class="f"><label>${isIn?'Ontvangen':'Betaald'} op</label><input id="paDate" class="dnl" inputmode="numeric" value="${esc(isoToNl(def))}" placeholder="dd-mm-jjjj"></div>
+  <div class="f"><label>Bedrag (€)</label><input id="paAmt" inputmode="decimal" value="${numIn(+x.amount)}"></div>
+  <div class="err" id="paErr"></div>
+  <div class="actions" style="flex-wrap:wrap;gap:8px"><button class="btn ghost" id="paDel">Verwijderen</button><button class="btn sec" id="paLater">Nog niet: nieuwe datum</button><span class="spacer"></span><button class="btn" id="paYes">Ja, ${isIn?'ontvangen':'betaald'}</button></div></div></div>`;
+  $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+  $('#paYes').onclick=()=>{ const d=nlToIso($('#paDate').value), amt=parseNum($('#paAmt').value);
+    if(!d){ $('#paErr').textContent='Vul de datum in als dd-mm-jjjj.'; return; } if(!(amt>0)){ $('#paErr').textContent='Vul een bedrag in.'; return; }
+    if(d>todayStr()){ $('#paErr').textContent='Die datum ligt in de toekomst. Kies "Nog niet: nieuwe datum".'; return; }
+    if(t==='exp'){ const a={id:uid(),kind:x.kind,cat:x.cat,sub:x.sub||'',date:d,amount:amt,note:x.note||x.cat,planned:true,paid:true}; if(x.att) a.att=x.att; S.actuals.push(a); S.expected=S.expected.filter(e=>e!==x); }
+    else { x.paid=true; x.date=d; x.amount=amt; }
+    closeModal(); save(); render(); toast(isIn?'Bevestigd als ontvangen':'Bevestigd als betaald'); };
+  $('#paLater').onclick=()=>{ closeModal(); if(t==='exp') expectedForm(x); else actualForm(x.kind,x); };
+  $('#paDel').onclick=()=>{ closeModal(); const b=document.createElement('button'); b.dataset.a=t==='exp'?'delExp':'delAct'; b.dataset.id=x.id; document.body.appendChild(b); b.click(); b.remove(); };
+}
 function addAnyBox(kind){ const isU=kind==='uit';
   $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:460px"><h3>${isU?'Uitgave':'Inkomst'} toevoegen</h3><p class="small muted">Wat voor ${isU?'uitgave':'inkomst'} is het?</p>
   <div style="display:grid;gap:10px">
@@ -2816,13 +2873,15 @@ function vInvesteringen(){
   const today=todayStr(), c=ymI(curYm()), thr=+S.settings.threshold||0;
   const L=[...S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&(isInv(a)||+a.amount>thr||a.date>today)).map(a=>({t:'act',x:a,d:a.date})),
            ...S.expected.filter(e=>e.kind==='uit').map(e=>({t:'exp',x:e,d:lastDay(e.ym)}))];
-  const F=L.filter(o=>groteF==='alles'||(groteF==='toekomst'?o.d>today:o.d<=today)).sort((p,q)=>groteF==='verleden'?(p.d<q.d?1:-1):(p.d<q.d?-1:1));
+  const open_=o=>o.d>today||(o.t==='act'?isDue(o.x):expDue(o.x));
+  const F=L.filter(o=>groteF==='alles'||(groteF==='toekomst'?open_(o):!open_(o))).sort((p,q)=>groteF==='verleden'?(p.d<q.d?1:-1):(p.d<q.d?-1:1));
   const row=({t,x,d})=>{ const inv=t==='act'&&isInv(x), n=inv?(+x.months||1):1, s0=ymI(d.slice(0,7)), done=Math.min(n,Math.max(0,c-s0+1)), fut=d>today;
     const how=n>1?`<span class="badge d">afschrijven ${n} mnd</span><div class="small muted">${E2(x.amount/n)} p/m</div>`:'<span class="badge">in één keer</span>';
-    const st=fut?'<span class="badge">gepland</span>':n>1?(done>=n?'<span class="badge g">afgeschreven</span>':`<span class="badge">${done}/${n}</span><div class="small muted">nog ${E(x.amount-x.amount/n*done)}</div>`):'<span class="badge g">betaald</span>';
+    const due=t==='act'?isDue(x):expDue(x);
+    const st=due?`<span class="badge w">nog niet bevestigd</span> <button class="btn sm sec" data-a="payAsk" data-t="${t}" data-id="${x.id}">Betaald?</button>`:fut?'<span class="badge">gepland</span>':n>1?(done>=n?'<span class="badge g">afgeschreven</span>':`<span class="badge">${done}/${n}</span><div class="small muted">nog ${E(x.amount-x.amount/n*done)}</div>`):'<span class="badge g">betaald</span>';
     return `<tr><td>${esc(x.note||x.cat)}<div class="small muted">${esc(x.cat)}${x.sub?' › '+esc(x.sub):''}${x.rep&&x.repYears?` · elke ${x.repYears} jaar`:''}${t==='exp'?' · verwachting':''}</div></td><td>${t==='exp'?mLong(x.ym):dNl(x.date)}</td><td class="n">${E2(x.amount)}</td><td>${how}</td><td>${st}</td><td class="n" style="white-space:nowrap">${attBtn(x)}<button class="btn ghost sm" data-a="${t==='exp'?'editExp':'editAct'}" data-id="${x.id}">Bewerk</button><button class="btn ghost sm" data-a="${t==='exp'?'delExp':'delAct'}" data-id="${x.id}" title="Verwijderen">✕</button></td></tr>`; };
   const thisM=sum(S.actuals.map(a=>deprIn(a,curYm())));
-  const cnt=k=>L.filter(o=>k==='alles'||(k==='toekomst'?o.d>today:o.d<=today)).length;
+  const cnt=k=>L.filter(o=>k==='alles'||(k==='toekomst'?open_(o):!open_(o))).length;
   const card=`<div class="row" style="margin-bottom:8px"><span class="spacer"></span><div class="toggle">${[['toekomst','Gepland'],['verleden','Betaald'],['alles','Alles']].map(([k,l])=>`<button data-a="groteF" data-v="${k}" class="${groteF===k?'on':''}">${l} (${cnt(k)})</button>`).join('')}</div></div>${F.length?`<div class="tablewrap"><table class="sortable" data-sk="grote-all"><tr><th>Omschrijving</th><th>Datum</th><th class="n">Bedrag</th><th>Telt mee</th><th>Status</th><th></th></tr>${F.map(row).join('')}</table></div>`:'<p class="muted">Niets gevonden.</p>'}`;
   if(window._embed) return card;
   return `<div class="row"><div><h1>Grote uitgaven</h1><p class="sub">Alle aankopen en grote kosten op één plek: verleden en toekomst. Per uitgave kies je of hij in één keer meetelt of wordt afgeschreven. Afschrijving deze maand: <b>${E2(thisM)}</b>.</p></div><span class="spacer"></span><button class="btn" data-a="addAct" data-k="uit">+ Grote uitgave</button></div>${demoBanner()}
@@ -3384,6 +3443,8 @@ document.addEventListener('click',e=>{
     case 'unx': unxModal(b.dataset.ym); break;
     case 'groteF': groteF=b.dataset.v; keepScroll(); break;
     case 'addAny': addAnyBox(k); break;
+    case 'payAsk': payAsk(b.dataset.t,id); break;
+    case 'shGo': closeModal(); gridYm=b.dataset.ym; invView='maand'; invKind=b.dataset.k; invMode='act'; location.hash='#'+(b.dataset.k==='in'?'inkomsten':'uitgaven'); render(); break;
     case 'ldirChoose': ldirChoose(); break;
     case 'ldirGrant': ldirGrant(); break;
     case 'ldirSync': lfsSyncAll(); break;
