@@ -1027,6 +1027,42 @@ function pastAccRet(ym){
     if(Math.abs(v)>=0.5) L.push({txt:accName(a),amt:v}); }
   return L;
 }
+/* Hele jaar: waar komen de niet verklaarde verschillen samen vandaan? */
+function unxYear(y){
+  y=+y; const from=Math.max(ymI(y+'-01'),ymI(showFrom()+'-01')), to=Math.min(ymI(y+'-12'),ymI(curYm())-1); const M=[];
+  for(let i=from;i<=to;i++){ const ym=iYm(i), r=actualMonthRow(ym), ie=monthIncExp(ym); M.push({ym,un:r.un,inc:r.inc+r.sI,exp:r.exp+r.sE,inv:r.sV,rk:r.rk,nIn:ie.nIn,nEx:ie.nEx,dV:r.end-r.begin}); }
+  if(!M.length){ toast('Geen maanden om te bekijken'); return; }
+  const tot=sum(M.map(m=>m.un)), sg=v=>(v<0?'−':'+')+E(Math.abs(v)), A=[], add=(t,c='')=>A.push(`<li${c?` style="color:${c}"`:''}>${t}</li>`);
+  const fromD=iYm(from)+'-01', toD=iYm(to+1)+'-01';
+  // per rekening: verandering, rente/koers, rest (= geld erin/eruit via deze rekening)
+  const rkBy={}; for(const m of M) for(const x of actualMonthRow(m.ym).rkL) rkBy[x.txt]=(rkBy[x.txt]||0)+x.amt;
+  const R=[]; for(const a of S.accounts){ if(isLijf(a)) continue; const b=(a.start&&a.start>fromD)?null:valueAt(a.id,fromD), e=(a.closed&&a.closed<=toD)?{value:0,date:a.closed}:valueAt(a.id,toD); if(!b&&!e) continue;
+    const ch=(e?e.value:0)-(b?b.value:0), rk=rkBy[accName(a)]||0; R.push({a,b,e,ch,rk,ov:ch-rk}); }
+  // patronen
+  const pos=M.filter(m=>m.un>=100), neg=M.filter(m=>m.un<=-100);
+  add(`Opgeteld niet verklaard ${M.length>1?`over ${M.length} maanden`:''}: <b>${sg(tot)}</b>${M.length>1?` (gemiddeld ${sg(tot/M.length)} per maand)`:''}.`);
+  const first=M[0]; if(first.ym===showFrom()+'-01' && Math.abs(first.un)>Math.abs(tot)*0.5 && Math.abs(first.un)>=1000) add(`De eerste maand (${mLong(first.ym)}) heeft een groot verschil (${sg(first.un)}). Vaak zijn dan niet alle saldi van 1 januari ingevuld, of staat het eerste saldo van een rekening pas later. Zonder die maand is het totaal ${sg(tot-first.un)}.`,'#b26b00');
+  let pairs=0; for(let i=0;i+1<M.length;i++){ const a=M[i].un,b=M[i+1].un; if(Math.abs(a)>=300&&Math.sign(a)===-Math.sign(b)&&Math.abs(a+b)<0.35*Math.max(Math.abs(a),Math.abs(b))) pairs++; }
+  if(pairs) add(`${pairs} keer heeft een maand bijna het tegenovergestelde verschil van de maand erna. Dat zijn verschuivingen (saldo-datum of betaaldatum). Die vallen samen weg en verklaren het totaal niet.`);
+  if(pos.length>=Math.max(3,M.length*0.6)){ const v=pos.map(m=>m.un).sort((a,b)=>a-b), med=v[Math.floor(v.length/2)];
+    add(`In ${pos.length} van de ${M.length} maanden is het verschil positief, rond de ${E(med)} per maand. Zo'n terugkerend bedrag wijst bijna altijd op iets vasts: <b>een overboeking naar je eigen spaarrekening, deposito of beleggingen die als uitgave is meegeteld</b> (bijvoorbeeld een categorie "Sparen" in Grassfield), of een <b>inkomen dat elke maand ontbreekt</b> (een tweede inkomen, toeslag, huur, rente op de betaalrekening).`,'#b26b00'); }
+  if(neg.length>=Math.max(3,M.length*0.6)){ const v=neg.map(m=>m.un).sort((a,b)=>a-b), med=v[Math.floor(v.length/2)];
+    add(`In ${neg.length} van de ${M.length} maanden is het verschil negatief, rond de ${E(-med)} per maand. Dat wijst op iets vasts: <b>uitgaven die elke maand ontbreken</b> (bijvoorbeeld een creditcard of een rekening die niet in de app staat), <b>inleg in een lijfrente of koopsompolis</b>, of een overboeking van je spaarrekening die als <b>inkomen</b> is meegeteld.`,'#b26b00'); }
+  const noIn=M.filter(m=>!m.nIn), noEx=M.filter(m=>!m.nEx); if(noIn.length) add(`Geen inkomsten ingevoerd in: ${noIn.map(m=>mName(m.ym)).join(', ')}.`,'#b26b00'); if(noEx.length) add(`Geen uitgaven ingevoerd in: ${noEx.map(m=>mName(m.ym)).join(', ')}.`,'#b26b00');
+  const xc={}; for(const a of S.actuals){ const ym=a.date.slice(0,7); if(ym<iYm(from)||ym>iYm(to)) continue; if(/spar|beleg|overboek|intern|eigen rek|deposito|rente|aflos|creditcard|bunq|raisin|ayvens/i.test((a.cat||'')+' '+(a.sub||''))) { const k=(a.kind==='in'?'Inkomsten':'Uitgaven')+' › '+a.cat+(a.sub?' › '+a.sub:''); xc[k]=(xc[k]||0)+ +a.amount; } }
+  const xk=Object.entries(xc).filter(([,v])=>Math.abs(v)>=100); if(xk.length) add(`Categorieën die op een overboeking of rente kunnen lijken: ${xk.map(([k,v])=>esc(k)+' '+E(v)).join('; ')}. Overboekingen tussen je eigen rekeningen horen niet bij inkomsten of uitgaven; rente die al bij "rente en koers" staat ook niet.`,'#b26b00');
+  const betaal=R.filter(x=>x.a.type==='betaal'), nonB=R.filter(x=>x.a.type!=='betaal'&&Math.abs(x.ov)>=500);
+  const tr=x=>`<tr><td>${esc(accName(x.a))}<div class="small muted">${esc(TYPES[x.a.type].label)}</div></td><td class="n small">${x.b?E(x.b.value):'–'}</td><td class="n small">${x.e?E(x.e.value):'–'}</td><td class="n">${sg(x.ch)}</td><td class="n muted">${Math.abs(x.rk)>=1?sg(x.rk):''}</td><td class="n"><b>${sg(x.ov)}</b></td></tr>`;
+  const netS=sum(R.map(x=>x.ov)), netI=sum(M.map(m=>m.inc-m.exp-m.inv));
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:820px"><h3>Niet verklaard in ${y}${to<ymI(y+'-12')?' (t/m '+esc(mLong(iYm(to)))+')':''}</h3>
+  <ul style="padding-left:18px;line-height:1.6;margin-top:0">${A.join('')}</ul>
+  <table style="margin:6px 0 10px"><tr><td>Geld erin min geld eruit volgens je saldi (zonder rente en koers)</td><td class="n"><b>${sg(netS)}</b></td></tr><tr><td>Ingevoerd: inkomsten − uitgaven − grote uitgaven</td><td class="n"><b>${sg(netI)}</b></td></tr><tr class="tot"><td>Verschil</td><td class="n" style="color:#b26b00"><b>${sg(netS-netI)}</b></td></tr></table>
+  <details open><summary style="cursor:pointer;font-weight:600">Per maand</summary><div class="tablewrap"><table><tr><th>Maand</th><th class="n">Inkomsten</th><th class="n">Uitgaven</th><th class="n">Grote uitg.</th><th class="n">Rente/koers</th><th class="n">Saldi samen</th><th class="n">Niet verklaard</th><th></th></tr>${M.map(m=>`<tr><td>${esc(mName(m.ym))}</td><td class="n small">${E(m.inc)}</td><td class="n small">${E(m.exp)}</td><td class="n small">${m.inv?E(m.inv):''}</td><td class="n small">${sg(m.rk)}</td><td class="n small">${sg(m.dV)}</td><td class="n" style="color:${Math.abs(m.un)>=50?'#b26b00':'var(--muted)'}"><b>${sg(m.un)}</b></td><td><button class="btn ghost sm" data-a="unx" data-ym="${m.ym}">🔍</button></td></tr>`).join('')}</table></div></details>
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Per rekening: waar ging het geld heen of kwam het vandaan?</summary><p class="small muted">"Rest" is de verandering zonder rente en koers: geld dat via die rekening binnenkwam of wegging. Bij spaarrekeningen, deposito's en beleggingen zijn dat overboekingen; die horen tegen de betaalrekeningen weg te vallen. Samen moet de rest gelijk zijn aan wat je hebt ingevoerd.</p><div class="tablewrap"><table><tr><th>Rekening</th><th class="n">Begin</th><th class="n">Eind</th><th class="n">Verandering</th><th class="n">Rente/koers</th><th class="n">Rest</th></tr>${R.map(tr).join('')}<tr class="tot"><td>Samen</td><td></td><td></td><td class="n">${sg(sum(R.map(x=>x.ch)))}</td><td class="n">${sg(sum(R.map(x=>x.rk)))}</td><td class="n">${sg(netS)}</td></tr></table></div>
+  ${nonB.length?`<p class="small">Rekeningen (geen betaalrekening) met veel geld erin of eruit: ${nonB.map(x=>'<b>'+esc(accName(x.a))+'</b> '+sg(x.ov)).join(', ')}. Kwam dat geld van of ging het naar een rekening die <b>niet</b> in de app staat? Dan verklaart dat (een deel van) het verschil.</p>`:''}</details>
+  <div class="actions"><span class="small muted">Jaar:</span>${[...new Set([showFrom(),curY()-1,curY()])].filter(v=>v>=showFrom()&&v<=curY()).map(v=>`<button class="btn sm ${v===y?'':'sec'}" data-a="unxY" data-y="${v}">${v}</button>`).join('')}<span class="spacer"></span><button class="btn" id="uyX">Sluiten</button></div></div></div>`;
+  $('#uyX').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+}
 /* Niet verklaard verschil uitzoeken: per rekening de saldi, en controles op inkomsten, uitgaven, saldo-datums en verschuiving tussen maanden */
 function monthIncExp(ym){ const inM=a=>a.date.slice(0,7)===ym; let inc=0, exp=0, inv=0, nIn=0, nEx=0;
   for(const a of S.actuals){ if(!inM(a)) continue; if(a.kind==='in'){ inc+=+a.amount; nIn++; } else if(isInv(a)) inv+=+a.amount; else if(a.monthTotal==null||a.grid){ exp+=+a.amount; nEx++; } }
@@ -1086,7 +1122,7 @@ function unxModal(ym){
   ${big.length?`<p class="small">Grootste beweging buiten rente: ${big.slice(0,3).map(x=>'<b>'+esc(accName(x.a))+'</b> '+sg(x.ov)).join(', ')}. Overboekingen tussen eigen rekeningen vallen tegen elkaar weg; alleen wat er netto bij- of afkomt telt.</p>`:''}
   <details><summary style="cursor:pointer;font-weight:600">Saldi per rekening</summary><div class="tablewrap"><table><tr><th>Rekening</th><th class="n">Eind ${esc(mName(prevYm))}</th><th class="n">Eind ${esc(mName(ym))}</th><th class="n">Verandering</th><th class="n">Rente/koers</th><th></th></tr>${accRows.map(tr).join('')}</table></div></details>
   <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Alles wat is ingevoerd in ${esc(mName(ym))} (leg naast je afschriften)</summary><div class="grid g2" style="gap:12px;margin-top:8px">${['in','uit'].map(k=>{ const L=ent(k); return `<div><b>${k==='in'?'Inkomsten':'Uitgaven'}</b>${L.length?`<table>${L.map(([t,v])=>`<tr><td class="small">${esc(t)}</td><td class="n small">${E2(v)}</td></tr>`).join('')}<tr class="tot"><td>Totaal</td><td class="n">${E2(sum(L.map(x=>x[1])))}</td></tr></table>`:'<p class="muted small">Niets ingevoerd.</p>'}</div>`; }).join('')}</div></details>
-  <div class="actions"><button class="btn sec" id="unxInv">Naar Invoeren ${esc(mName(ym))}</button><span class="spacer"></span><button class="btn" id="unxClose">Sluiten</button></div></div></div>`;
+  <div class="actions"><button class="btn sec" id="unxInv">Naar Invoeren ${esc(mName(ym))}</button><button class="btn sec" data-a="unxY" data-y="${ym.slice(0,4)}">Heel jaar ${ym.slice(0,4)}</button><span class="spacer"></span><button class="btn" id="unxClose">Sluiten</button></div></div></div>`;
   $('#unxClose').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
   $('#unxInv').onclick=()=>{ closeModal(); gridYm=ym; invView='maand'; invKind=ie.nIn?'uit':'in'; invMode=null; if(location.hash==='#invoer') render(); else location.hash='#invoer'; };
 }
@@ -1806,7 +1842,7 @@ function kortTableHtml(){
     ${tr('− Incidentele uitgaven',r=>cell(r.sE,-1,r.expI))}
     ${tr('− Investeringen',r=>cell(r.sV,-1,r.inv))}
     ${tr('± Rendement / rente',r=>{ const v=r.past?r.rk:r.ret, L=r.past?r.rkL:r.retL; return `<td class="n ${v<-0.5?'neg':v>0.5?'pos':''}" ${L&&L.length?`title="${tip(L)}" style="cursor:help;text-decoration:underline dotted"`:''}>${Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):''}</td>`; })}
-    ${rows.some(r=>r.past)?tr('± Niet verklaard',r=>r.past&&Math.abs(r.un)>=1?`<td class="n"><button class="btn ghost sm" data-a="unx" data-ym="${r.ym}" title="Klik om uit te zoeken waar dit verschil vandaan komt" style="padding:0 2px;font-weight:600;color:${Math.abs(r.un)>=50?'#b26b00':'var(--muted)'} !important;text-decoration:underline dotted">${(r.un<0?'−':'+')+E(Math.abs(r.un))} 🔍</button></td>`:'<td></td>'):''}
+    ${rows.some(r=>r.past)?tr('± Niet verklaard <button class="btn ghost sm" data-a="unxY" data-y="'+curY()+'" title="Alle niet verklaarde verschillen van een jaar samen bekijken" style="padding:0 4px">per jaar</button>',r=>r.past&&Math.abs(r.un)>=1?`<td class="n"><button class="btn ghost sm" data-a="unx" data-ym="${r.ym}" title="Klik om uit te zoeken waar dit verschil vandaan komt" style="padding:0 2px;font-weight:600;color:${Math.abs(r.un)>=50?'#b26b00':'var(--muted)'} !important;text-decoration:underline dotted">${(r.un<0?'−':'+')+E(Math.abs(r.un))} 🔍</button></td>`:'<td></td>'):''}
     ${tr('<b>Vermogen eind</b>',r=>`<td class="n"><b class="${r.end<0?'neg':''}">${E(r.end)}</b></td>`,'gtot')}
     ${tr('Waarvan vrij opneembaar',r=>`<td class="n ${r.vrij!=null&&r.vrij<0?'neg':''}">${r.vrij!=null?E(r.vrij):''}</td>`)}
     </tbody></table>`;
@@ -3474,6 +3510,7 @@ document.addEventListener('click',e=>{
     case 'att': attModal(id); break;
     case 'todo': todoGo(b.dataset.i); break;
     case 'unx': unxModal(b.dataset.ym); break;
+    case 'unxY': unxYear(b.dataset.y); break;
     case 'groteF': groteF=b.dataset.v; keepScroll(); break;
     case 'addAny': addAnyBox(k); break;
     case 'payAsk': payAsk(b.dataset.t,id); break;
