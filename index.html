@@ -1173,15 +1173,16 @@ function niceTicks(min,max,n=4){
   const step=[1,2,2.5,5,10].map(x=>x*mag).find(x=>x>=step0)||mag*10;
   const lo=Math.floor(min/step)*step, hi=Math.ceil(max/step)*step; const t=[]; for(let v=lo;v<=hi+step/2;v+=step) t.push(+v.toFixed(6)); return t;
 }
-function lineChart({labels,series,h=250,hollow=[]}){
-  const W=760,H=h,pl=70,pr=14,pt=14,pb=30;
+function lineChart({labels,series,h=250,hollow=[],W=760,nowI=null,id=''}){
+  const H=h,pl=70,pr=14,pt=14,pb=30;
   const vals=series.flatMap(s=>s.values).filter(v=>v!=null);
   if(!vals.length) return '<p class="muted">Nog geen gegevens om te tonen.</p>';
   const ticks=niceTicks(Math.min(0,...vals),Math.max(...vals)); const lo=ticks[0],hi=ticks[ticks.length-1];
   const n=labels.length, x=i=>pl+(n<2?(W-pl-pr)/2:i*(W-pl-pr)/(n-1)), y=v=>pt+(H-pt-pb)*(1-(v-lo)/(hi-lo||1));
   let g='';
   for(const t of ticks) g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(t)}" y2="${y(t)}" stroke="${t===0?'#b8c7dc':'#e6edf6'}"/><text x="${pl-8}" y="${y(t)+4}" text-anchor="end" font-size="11" fill="#5a6b85">${esc(eurC.format(t))}</text>`;
-  const every=Math.ceil(n/12);
+  const every=W>760?Math.max(1,Math.ceil(n/(W/60))):Math.ceil(n/12);
+  if(nowI!=null){ const xn=pl+(n<2?(W-pl-pr)/2:nowI*(W-pl-pr)/(n-1)); g+=`<line x1="${xn}" x2="${xn}" y1="${pt}" y2="${H-pb}" stroke="#c9d6e8" stroke-dasharray="3 3"/><text x="${xn+4}" y="${pt+10}" font-size="11" fill="#5a6b85">nu</text>`; }
   labels.forEach((l,i)=>{ if(i%every===0||(i===n-1&&(n-1)%every>=every/2+0.5)||every===1) g+=`<text x="${x(i)}" y="${H-10}" text-anchor="middle" font-size="11" fill="#5a6b85">${esc(l)}</text>`; });
   for(const s of series){
     let d='',pen=false; s.values.forEach((v,i)=>{ if(v==null){pen=false;return;} d+=(pen?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)+' '; pen=true; });
@@ -1190,6 +1191,7 @@ function lineChart({labels,series,h=250,hollow=[]}){
       g+=`<circle cx="${x(i)}" cy="${y(v)}" r="${ho?4:3}" fill="${ho?'#fff':s.color}" stroke="${s.color}" stroke-width="2"><title>${esc(s.name)} · ${esc(labels[i])}: ${esc(E(v))}${ho?' (onvolledig)':''}</title></circle>`; });
   }
   const leg=series.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  if(W>760) return `<div class="chart" ${id?`id="${id}"`:''} style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" role="img" style="width:${W}px;max-width:none;height:auto">${g}</svg></div><div class="legend">${leg}</div>`;
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg></div><div class="legend">${leg}</div>`;
 }
 /* Lijn (linker as) met staven (rechter as). De rechter as wordt zo geschaald dat de staven waar mogelijk onder de lijn blijven. */
@@ -1574,8 +1576,10 @@ function todoGo(i){ const x=todoItems()[+i]; if(!x) return;
 function vOverzicht(){
   const cur=curYm(), st=monthStatus(cur), mo=monthOverview(cur), tr=totalRend(curY());
   const ms=S.meas.map(m=>m.date.slice(0,7)).sort(); const c=ymI(cur);
-  const startI=ms.length?Math.max(ymI(ms[0]),c-35,ymI(showFrom()+'-01')):c-11; const labels=[],tot=[],bes=[],hollow=[];
-  for(let i=startI;i<=c;i++){ const ym=iYm(i), s=monthStatus(ym); labels.push(mName(ym)); tot.push(s.known?s.total:null); bes.push(s.known?s.besch:null); if(s.missing.length) hollow.push(i-startI); }
+  const startI=ymI(showFrom()+'-01'), FUT=24; const labels=[],tot=[],bes=[],ftot=[],fbes=[],hollow=[];
+  for(let i=startI;i<=c;i++){ const ym=iYm(i), s=monthStatus(ym); labels.push(mName(ym)); tot.push(s.known?s.total:null); bes.push(s.known?s.besch:null); ftot.push(null); fbes.push(null); if(s.missing.length) hollow.push(i-startI); }
+  { const k=c-startI; ftot[k]=tot[k]; fbes[k]=bes[k]; for(const r of kortPlan(0,FUT).rows){ labels.push(mName(r.ym)); tot.push(null); bes.push(null); ftot.push(r.end); fbes.push(r.vrij); } }
+  const nowI=c-startI;
   const l12=[],inc=[],exp=[]; for(let i=c-11;i<=c;i++){ const ym=iYm(i), o=monthOverview(ym); l12.push(mName(ym)); inc.push(o.tIn.geld); exp.push(o.tUit.geld); }
   const ev=calendarEvents().slice(0,8);
   return `<h1>Overzicht</h1><p class="sub">Stand van zaken op ${dNl(todayStr())}</p>${demoBanner()}
@@ -1586,7 +1590,7 @@ function vOverzicht(){
     <div class="tile alt3"><div class="lbl">Rendement ${curY()}</div><div class="val">${tr?P(tr.pct):'–'}</div><div class="note">${tr&&tr.eur!=null?E(tr.eur)+' · rente verwacht, waarde tot nu':'Nog onvoldoende gegevens'}</div></div>
   </div>
   ${todoCard()}
-  <div class="card" style="margin-top:18px">${completeness(st)}<h2>Vermogen per maand</h2>${lineChart({labels,series:[{name:'Totaal vermogen',values:tot,color:'#1d5fbf',markHollow:true},{name:'Direct beschikbaar',values:bes,color:'#93b8ea'}],hollow})}<div class="small muted">Een open rondje betekent: van minstens één rekening was in die maand nog helemaal geen waarde bekend. Rekeningen zonder meting in een maand tellen mee met hun laatst bekende waarde.</div></div>
+  <div class="card" style="margin-top:18px">${completeness(st)}<h2>Vermogen per maand</h2>${lineChart({labels,series:[{name:'Totaal vermogen',values:tot,color:'#1d5fbf',markHollow:true},{name:'Verwacht vermogen',values:ftot,color:'#1d5fbf',dash:true,width:2},{name:'Direct beschikbaar',values:bes,color:'#93b8ea'},{name:'Verwacht direct beschikbaar',values:fbes,color:'#93b8ea',dash:true,width:2}],hollow,W:Math.max(760,labels.length*46),nowI,id:'vpmWrap'})}<div class="small muted">Scroll naar links voor het verleden (vanaf ${esc(mLong(showFrom()+'-01'))}) en naar rechts voor de verwachting (stippellijn, uit Planning per maand).</div><div class="small muted">Een open rondje betekent: van minstens één rekening was in die maand nog helemaal geen waarde bekend. Rekeningen zonder meting in een maand tellen mee met hun laatst bekende waarde.</div></div>
   <div class="grid g2">
     <div class="card"><h2>Inkomsten en uitgaven, laatste 12 maanden</h2>${barChart({labels:l12,series:[{name:'Inkomsten',values:inc,color:'#1d5fbf'},{name:'Uitgaven (incl. afschrijving)',values:exp,color:'#d9773a'}]})}</div>
     <div class="card"><h2>Komende 12 maanden</h2><div class="cal">${ev.length?ev.map(e=>`<div class="ev"><div class="dt">${e.yearOnly?e.ym.slice(0,4):mName(e.ym)}</div><div style="flex:1">${esc(e.txt)} <span class="badge ${e.badge==='loopt af'?'w':''}">${esc(e.badge)}</span></div><div class="n ${e.kind==='in'?'pos':''}">${E(e.amt)}</div></div>`).join(''):'<p class="muted">Geen wijzigingen gepland.</p>'}</div><a class="btn ghost sm" href="#vast" style="margin-top:8px">Alle vaste posten →</a></div>
@@ -1778,7 +1782,7 @@ function expReturnSim(months,scen='mid'){
         if(x.end && ym>x.end.slice(0,7)){ const rr=reinvRate(a); if(!rr){ x.done=true; continue; }
           // herbelegd: jaarlijkse rente op de verjaardag van de einddatum, naar de betaalrekening
           if((ymI(ym)-ymI(x.end.slice(0,7)))%12===0){ amt=x.v*rr/100; reinv=true; } else { continue; } }
-        else if(x.pm.set.has(ym)){ if(x.pm.end){ const anc=interestAnchor(a,x.cur.date); amt=x.v*rateAt(a,anc)/100*Math.max(0,daysBetween(anc,x.end))/365; } else amt=x.v*rateAt(a,ym+'-01')/100*x.pm.step/12; } }
+        else if(x.pm.set.has(ym)){ if(x.pm.end){ const anc=interestAnchor(a,x.cur.date); amt=x.v*rateAt(a,anc)/100*Math.max(0,daysBetween(anc,x.end))/365; } else { const d=x.pm.set.get(ym), st=depStart(a); let pv=monthsAdd(d,-x.pm.step); if(st && st>pv) pv=st; amt=x.v*rateAt(a,pv)/100*Math.max(0,daysBetween(pv,d))/365; } } }
       else if(hasRate(a)){ if(x.acc==null){ let j=c; while(j>c-12 && !savPay(a,iYm(j))) j--; x.acc=x.v*rateAt(a,todayStr())/100*(c-j)/12; } // opgebouwd sinds de vorige uitkering
         x.acc+=x.v*rateAt(a,ym+'-01')/100/12; if(savPay(a,ym)){ amt=x.acc; x.acc=0; } }
       if(amt){ if(a.type!=='deposito') x.v+=amt; out[k-1].total+=amt; out[k-1].byAcc.push({txt:a.name+(reinv?' (herbelegd)':''),amt,id:a.id,reinv,toVrij:a.type==='deposito'||!!a.besch}); }
@@ -1968,6 +1972,7 @@ function vVrij(){
 `:''}</div>`;
 }
 /* Deposito: eerstvolgende rente-uitkering en verwacht saldo op de einddatum */
+function depStart(a){ if(isDate(a.start)) return a.start; const ms=measOf(a.id); return ms.length?ms[0].date:null; }
 function nextPayout(a){
   if(endOnly(a)){ const e=endDateOf(a); if(!e||e<=todayStr()) return null; const cur=currentOf(a.id); return {date:e, prev:interestAnchor(a,cur?cur.date:todayStr()), step:0, end:true}; }
   const step={week:0.25,maand:1,kwartaal:3,jaar:12}[a.renteFreq]||12; const t=todayStr();
@@ -1976,7 +1981,8 @@ function nextPayout(a){
   const sub=(x,mo)=>{ if(mo<1) return addDays(x,-7); const dt=new Date(x+'T12:00'), day=dt.getDate(); dt.setDate(1); dt.setMonth(dt.getMonth()-mo); const last=new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate(); dt.setDate(Math.min(day,last)); return dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate()); };
   let n=0; while(d<=t && n++<600) d=add(d,step); n=0; while(sub(d,step)>t && n++<600) d=sub(d,step);
   const end=endDateOf(a); if(end && d>end) d=end;
-  return {date:d, prev:sub(d,step), step};
+  const st=depStart(a); let prev=sub(d,step); if(st && st>prev) prev=st;
+  return {date:d, prev, step};
 }
 function depositLine(a,cur){
   const np=nextPayout(a), mt=maturityOf(a);
@@ -3452,6 +3458,7 @@ function render(){
   if(view==='analyse') applyAnSec();
   if(view==='instellingen') applySetSec();
   if(view==='kort') kortAfter(true);
+  if(view==='overzicht'){ const w=document.getElementById('vpmWrap'); if(w){ const c2=()=>{ const sv=w.querySelector('svg'), vb=sv.viewBox.baseVal, n=w.dataset.n; }; const cen=()=>{ const sv=w.querySelector('svg'); if(!sv) return; const ln=sv.querySelector('line[stroke-dasharray="3 3"]'); if(!ln) return; const xn=+ln.getAttribute('x1'); w.scrollLeft=Math.max(0,xn-w.clientWidth/2); }; cen(); requestAnimationFrame(cen); } }
   { const w=document.querySelector('.amwrap'); if(w){ w.scrollLeft=window._amSL??w.scrollWidth; w.addEventListener('scroll',()=>{ window._amSL=w.scrollLeft; }); } }
 }
 
