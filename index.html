@@ -779,13 +779,22 @@ function cpiSpend(){
 }
 /* Groepeer naar weergaveregels: categorie, of subcategorie als die anders is gekoppeld */
 let _cpiRowsMemo=null;
-function cpiRows(){ if(_cpiRowsMemo) return _cpiRowsMemo; return _cpiRowsMemo=cpiRows0(); }
-function cpiRows0(){
+/* Periode voor de inflatie: laatste maand, gemiddelde laatste 12 maanden, dit jaar tot nu toe, of een eerder kalenderjaar */
+function cpiPeriods(mode){ const M=(S.cpi&&S.cpi.natM)||{}, ks=Object.keys(M).sort(); if(!ks.length) return {per:[],label:''};
+  if(mode==='last') return {per:ks.slice(-1),label:perNl(ks[ks.length-1])};
+  if(mode==='ytd'){ const y=String(curY()), p=ks.filter(k=>k.slice(0,4)===y); return p.length?{per:p,label:`${perNl(p[0]).split(' ')[0]} t/m ${perNl(p[p.length-1])}`}:cpiPeriods('avg12'); }
+  if(/^y\d{4}$/.test(mode)){ const y=mode.slice(1), p=ks.filter(k=>k.slice(0,4)===y); return {per:p,label:y+(p.length<12?` (${p.length} mnd bekend)`:'')}; }
+  const p=ks.slice(-12); return {per:p,label:'gemiddelde laatste 12 maanden'}; }
+function cpiRateMode(m,mode){ if(!mode||mode==='avg12') return cpiRateNow(m); if(!m) return null; if(m.startsWith('pct:')) return parseNum(m.slice(4));
+  if(m.startsWith('code:')){ const c=m.slice(5), C=(S.cpi&&S.cpi.catM||{})[c]; if(!C) return cpiRateNow(m); const P=cpiPeriods(mode).per, v=P.map(p=>C[p]).filter(x=>x!=null); return v.length?sum(v)/v.length:null; } return null; }
+function cpiNatMode(mode){ const P=cpiPeriods(mode).per, M=(S.cpi&&S.cpi.natM)||{}, v=P.map(p=>M[p]).filter(x=>x!=null); return v.length?sum(v)/v.length:null; }
+function cpiRows(mode='avg12'){ _cpiRowsMemo ||= {}; return _cpiRowsMemo[mode] ||= cpiRows0(mode); }
+function cpiRows0(mode='avg12'){
   const {amt}=cpiSpend(), rows={};
   for(const [k,v] of Object.entries(amt)){ let key=k; const i=k.indexOf('|'); if(i>0 && cpiMapOf(k)===cpiMapOf(k.slice(0,i)) && !(S.cpiMap||{})[k]) key=k.slice(0,i);
     const m=cpiMapOf(key); (rows[key] ||= {key,amt:0,m}).amt+=v; }
-  const list=Object.values(rows), inc=list.filter(r=>cpiIncluded(r.m)&&cpiRateNow(r.m)!=null), T=sum(inc.map(r=>r.amt));
-  for(const r of list){ r.inc=inc.includes(r); r.share=r.inc&&T?r.amt/T:0; r.rate=cpiRateNow(r.m); r.long=cpiRateLong(r.m); r.contrib=r.inc?r.share*r.rate:0; }
+  const list=Object.values(rows), inc=list.filter(r=>cpiIncluded(r.m)&&cpiRateMode(r.m,mode)!=null), T=sum(inc.map(r=>r.amt));
+  for(const r of list){ r.inc=inc.includes(r); r.share=r.inc&&T?r.amt/T:0; r.rate=cpiRateMode(r.m,mode); r.long=cpiRateLong(r.m); r.contrib=r.inc?r.share*r.rate:0; }
   const now=inc.length?sum(inc.map(r=>r.contrib)):null, long=inc.length&&T?sum(inc.map(r=>r.amt/T*(r.long??0))):null;
   return {list:list.sort((a,b)=>(b.inc-a.inc)||(b.amt-a.amt)), now, long, T};
 }
@@ -845,10 +854,11 @@ async function cpiFetch(manual){
   if(cpiBusy) return; cpiBusy=true; cpiErr=''; if(manual) toast('Cijfers ophalen bij het CBS…'); keepScroll();
   try{
     const keep=c=>/^\d{3}000$/.test(c);
-    const cur=await cbsTable(CBS_NEW, ps=>ps.filter(p=>/MM\d\d$/.test(p)).sort().slice(-12));
+    const cur=await cbsTable(CBS_NEW, ps=>ps.filter(p=>/MM\d\d$/.test(p)).sort().slice(-24));
     const cats={}, hist={}; let period='';
     for(const r of cur.sort((a,b)=>a.per<b.per?-1:1)){ if(!keep(r.code)||r.yoy==null) continue; cats[r.code]={t:r.t,yoy:+r.yoy,w:r.w!=null?+r.w:null,per:r.per}; (hist[r.code] ||= []).push(+r.yoy); if(r.per>period) period=r.per; }
-    for(const [c,a] of Object.entries(hist)) if(a.length>=6) cats[c].avg12=Math.round(sum(a)/a.length*100)/100;
+    for(const [c,a0] of Object.entries(hist)){ const a=a0.slice(-12); if(a.length>=6) cats[c].avg12=Math.round(sum(a)/a.length*100)/100; }
+    const catM={}; for(const r of cur) if(keep(r.code)&&r.yoy!=null) (catM[r.code] ||= {})[r.per]=+r.yoy;
     const natM={}; for(const r of cur) if(r.code==='000000'&&r.yoy!=null) natM[r.per]=+r.yoy;
     if(!Object.keys(cats).length) throw new Error('Geen cijfers ontvangen');
     let long={}, longFrom=null, longTo=null;
@@ -857,29 +867,31 @@ async function cpiFetch(manual){
       for(const r of old){ if(!keep(r.code)||r.yoy==null) continue; (acc[r.code] ||= []).push(+r.yoy); const yy=+r.per.slice(0,4); longFrom=Math.min(longFrom??yy,yy); longTo=Math.max(longTo??yy,yy); }
       for(const [c,a] of Object.entries(acc)) if(a.length>=5) long[c]=Math.round(sum(a)/a.length*100)/100;
     }catch(e){ long={}; }
-    S.cpi={at:todayStr(),period,cats,long,longFrom,longTo,natM}; save(); if(manual) toast('CBS-cijfers bijgewerkt');
+    S.cpi={at:todayStr(),period,cats,long,longFrom,longTo,natM,catM}; save(); if(manual) toast('CBS-cijfers bijgewerkt');
   }catch(e){ cpiErr=(e&&e.name==='AbortError')?'Het CBS reageert niet.':(String(e.message||e).includes('fetch')||e instanceof TypeError)?'Je browser kan de CBS-cijfers niet rechtstreeks ophalen.':String(e.message||e); if(manual) toast('Ophalen lukt niet'); }
   cpiBusy=false; _cpiMemo=null; keepScroll();
 }
-function cpiAuto(){ if(cpiTried||cpiBusy) return; const old=!S.cpi||!S.cpi.at||!S.cpi.natM||daysBetween(S.cpi.at,todayStr())>14; if(!old) return; cpiTried=true; setTimeout(()=>cpiFetch(false),50); }
+function cpiAuto(){ if(cpiTried||cpiBusy) return; const old=!S.cpi||!S.cpi.at||!S.cpi.catM||daysBetween(S.cpi.at,todayStr())>14; if(!old) return; cpiTried=true; setTimeout(()=>cpiFetch(false),50); }
 const perNl=p=>{ const m=String(p||'').match(/^(\d{4})MM(\d\d)$/); return m?mLong(m[1]+'-'+m[2]):p||''; };
 
+let cpiMode='avg12';
 function cpiCard(){
   cpiAuto();
-  const R=cpiRows(), has=!!(S.cpi&&S.cpi.cats), tot=has&&S.cpi.cats['000000']?S.cpi.cats['000000'].yoy:null, totA=has&&S.cpi.cats['000000']?(S.cpi.cats['000000'].avg12??tot):null, P0=cpiProj();
+  const PM=cpiPeriods(cpiMode), yrsAv=[...new Set(Object.keys((S.cpi&&S.cpi.natM)||{}).map(k=>k.slice(0,4)))].filter(y=>y<String(curY())).sort().reverse();
+  const R=cpiRows(cpiMode), natSel=cpiNatMode(cpiMode), has=!!(S.cpi&&S.cpi.cats), tot=has&&S.cpi.cats['000000']?S.cpi.cats['000000'].yoy:null, totA=has&&S.cpi.cats['000000']?(S.cpi.cats['000000'].avg12??tot):null, P0=cpiProj();
   const f1=v=>Math.abs(v).toFixed(1).replace('.',','), f2=v=>Math.abs(v).toFixed(2).replace('.',',');
   const sg=v=>v==null?'–':(v<0?'−':'+')+f1(v)+'%';
   const nm=k=>k.startsWith('inv:')?esc(k.slice(4))+' <span class="badge">afschrijving</span>':esc(k.replace('|',' › '));
   const incRows=R.list.filter(r=>r.inc), exc=R.list.filter(r=>!r.inc);
   const status=cpiBusy?'<span class="badge">ophalen…</span>':has?`CBS-cijfers van ${perNl(S.cpi.period)} · opgehaald ${dNl(S.cpi.at)}`:'Nog geen CBS-cijfers';
-  return `<div class="card" id="cpiCard"><div class="row" style="align-items:flex-start"><div><h2 style="margin:0">Jouw persoonlijke inflatie</h2><p class="small muted" style="margin:4px 0 0">Prijsstijging per categorie volgens het CBS (gemiddelde van de laatste 12 maanden), gewogen naar jouw uitgaven van de laatste 12 maanden.</p></div><span class="spacer"></span><button class="btn sec sm" data-a="cpiMap">Categorieën koppelen</button></div>
+  return `<div class="card" id="cpiCard"><div class="row" style="align-items:flex-start"><div><h2 style="margin:0">Jouw persoonlijke inflatie</h2><p class="small muted" style="margin:4px 0 0">Prijsstijging per categorie volgens het CBS (<b>${esc(PM.label||'gemiddelde laatste 12 maanden')}</b>), gewogen naar jouw uitgaven van de laatste 12 maanden.</p><div class="row small" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span class="muted">Periode:</span><select id="cpiMode" style="width:auto">${[['last','Laatste maand'],['avg12','Gemiddelde laatste 12 maanden'],['ytd',curY()+' tot nu toe'],...yrsAv.map(y=>['y'+y,'Heel '+y])].map(([v,l])=>`<option value="${v}" ${cpiMode===v?'selected':''}>${l}</option>`).join('')}</select></div></div><span class="spacer"></span><button class="btn sec sm" data-a="cpiMap">Categorieën koppelen</button></div>
   ${cpiErr?`<div class="warn" style="margin-top:10px">${esc(cpiErr)} ${has?'De app gebruikt de laatst opgehaalde cijfers.':'Kies bij <b>Categorieën koppelen</b> per categorie "Eigen percentage" om het zelf in te vullen, of probeer het later opnieuw.'}</div>`:''}
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0">
-    <div class="stat" style="background:var(--b100);border-radius:10px;padding:10px 12px" title="Gemiddelde over de laatste 12 maanden, gewogen naar jouw uitgaven"><div class="small muted">Jouw inflatie (gem. 12 mnd)</div><div style="font-size:24px;font-weight:700">${R.now==null?'–':numIn(Math.round(R.now*10)/10)+'%'}</div></div>
-    <div style="background:#f3f6fa;border-radius:10px;padding:10px 12px" title="Het landelijke inflatiecijfer is per maand: de prijzen van die maand vergeleken met dezelfde maand een jaar eerder. Hier het gemiddelde van de laatste 12 maanden, en daaronder het cijfer van de laatste maand."><div class="small muted">Landelijk (CBS, gem. 12 mnd)</div><div style="font-size:24px;font-weight:700">${totA==null?'–':numIn(Math.round(totA*10)/10)+'%'}</div>${tot!=null?`<div class="small muted">${perNl(S.cpi.period)}: ${numIn(tot)}%</div>`:''}</div>
+    <div class="stat" style="background:var(--b100);border-radius:10px;padding:10px 12px" title="Gemiddelde van de CBS-maandcijfers in de gekozen periode, per categorie gewogen naar jouw uitgaven"><div class="small muted">Jouw inflatie (${esc(PM.label||'gem. 12 mnd')})</div><div style="font-size:24px;font-weight:700">${R.now==null?'–':numIn(Math.round(R.now*10)/10)+'%'}</div></div>
+    <div style="background:#f3f6fa;border-radius:10px;padding:10px 12px" title="Het landelijke inflatiecijfer is per maand: de prijzen van die maand vergeleken met dezelfde maand een jaar eerder. Hier het gemiddelde van de laatste 12 maanden, en daaronder het cijfer van de laatste maand."><div class="small muted">Landelijk (CBS, ${esc(PM.label||'gem. 12 mnd')})</div><div style="font-size:24px;font-weight:700">${(natSel??totA)==null?'–':numIn(Math.round((natSel??totA)*10)/10)+'%'}</div>${tot!=null?`<div class="small muted">${perNl(S.cpi.period)}: ${numIn(tot)}%</div>`:''}</div>
     <div style="background:#f3f6fa;border-radius:10px;padding:10px 12px" title="Wat de planning per jaar gebruikt: de inflatie-aanname uit Instellingen plus jouw afwijking van het landelijk gemiddelde (over ${S.cpi&&S.cpi.longFrom?S.cpi.longFrom+'–'+S.cpi.longTo:'de afgelopen jaren'}). Die afwijking telt volgend jaar volledig en neemt daarna elk jaar met een kwart af; vanaf het 5e jaar telt alleen de aanname. Jaar 1 ligt bovendien tussen je huidige inflatie en die waarde in."><div class="small muted">Lange termijn (vanaf ${curY()+5})</div><div style="font-size:24px;font-weight:700">${has&&R.now!=null?numIn(Math.round(P0.longRate*10)/10)+'%':'–'}</div>${has&&R.now!=null?`<div class="small muted">aanname uit Instellingen; jouw afwijking ${P0.spread<0?'−':'+'}${numIn(Math.abs(Math.round(P0.spread*10)/10))} neemt tot dan af naar 0</div>`:''}</div>
   </div>
-  ${incRows.length?`<div class="tablewrap"><table><tr><th>Categorie</th><th class="n">Jouw aandeel</th><th class="n"></th><th class="n">Prijsstijging (CBS, gem. 12 mnd)</th><th class="n"></th><th class="n">Bijdrage</th></tr>
+  ${incRows.length?`<div class="tablewrap"><table><tr><th>Categorie</th><th class="n">Jouw aandeel</th><th class="n"></th><th class="n">Prijsstijging (CBS, ${esc(cpiMode==='avg12'?'gem. 12 mnd':PM.label)})</th><th class="n"></th><th class="n">Bijdrage</th></tr>
   ${incRows.map(r=>`<tr><td>${nm(r.key)}<div class="small muted">${esc(cpiLabel(r.m))}</div></td><td class="n">${P(r.share)}<div class="small muted">${E(r.amt)}</div></td><td class="n muted">×</td><td class="n ${r.rate>=4?'neg':r.rate<0?'pos':''}">${sg(r.rate)}</td><td class="n muted">=</td><td class="n"><b class="${r.contrib<0?'pos':''}">${(r.contrib<0?'−':'')+f2(r.contrib)}</b></td></tr>`).join('')}
   <tr class="tot"><td>Totaal</td><td class="n">100%</td><td></td><td></td><td></td><td class="n"><b>${R.now==null?'–':numIn(Math.round(R.now*10)/10)+'%'}</b></td></tr></table></div>
   <p class="small muted">Voorbeeld: ${incRows[0]?`${esc(incRows[0].key.replace('|',' › ').replace(/^inv:/,''))} is ${P(incRows[0].share)} van je uitgaven × ${sg(incRows[0].rate)} prijsstijging = ${f2(incRows[0].contrib)} procentpunt van je inflatie.`:''}</p>`
@@ -3040,8 +3052,8 @@ function expRendCard(){
   const sumRow=(label,vals,{cls='',sign='',neg=false,title='',tips=null}={})=>`<tr class="${cls}" ${title?`title="${esc(title)}"`:''}><td>${label}</td>${vals.map((v,i)=>(tips&&tips[i]?`<td class="n amt ${neg?'neg':''}" title="${esc(tips[i])}" style="cursor:help;text-decoration:underline dotted">${Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–'}</td>`:A(Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–',neg?'neg':(sign==='+'?(v<0?'neg':'pos'):'')))+X(pct(v,i,neg||v<0?'−':(sign==='+'?'+':'')))).join('')}</tr>`;
   const rS_=numIn(Math.round(rS*100)/100);
   const key=tot.map((v,i)=>v-lostY[i]+gainY[i]);
-  const YTD=ytdInfl(), ovCy=(S.years[cy]||{}).infl;
-  const infl=yrs.map(y=>y===cy&&ovCy==null&&YTD?YTD.v:+yp(y).infl||0);
+  const YTD=ytdInfl(), ovCy=(S.years[cy]||{}).infl, persY=cpiOn()?cpiRows('ytd').now:null, cyInfl=persY??(YTD?YTD.v:null);
+  const infl=yrs.map(y=>y===cy&&ovCy==null&&cyInfl!=null?cyInfl:+yp(y).infl||0);
   const real=key.map((v,i)=>v-pBase(i)*infl[i]/100);
   // scenario's: alleen goud, aandelen en crypto rekenen anders; de rekenstappen blijven gelijk
   const hasW=accs.some(a=>TYPES[a.type].waarde);
@@ -3064,7 +3076,7 @@ function expRendCard(){
     <tr class="muted" title="Inkomsten − uitgaven in dat jaar; gaat naar je spaarrekening"><td class="small">Overschot (inkomsten − uitgaven)</td>${surY.map(v=>A(Math.abs(v)>=1?(v<0?'−':'')+E(Math.abs(v)):'–',v<0?'neg':'')+X()).join('')}</tr>
     ${sumRow(`<span class="muted small">+ Rente over gespaard overschot (rekenstap, ${rS_}%)</span>`,gainY,{sign:'+',cls:'muted',title:`Rekenstap: wat je per maand overhoudt gaat naar je spaarrekening en levert daar rente op (gemiddelde spaarrente ${rS_}%).`})}
     ${sumRow('<b>Verwacht rendement op je vermogen</b>',key,{cls:'tot keyrow',title:'Rente en rendement over het geld dat je echt hebt, als % van je gemiddelde vermogen in dat jaar. Dit cijfer zegt hoe goed je vermogen het doet, los van wat je uitgeeft.'})}
-    <tr title="Verwacht rendement min de inflatie (Instellingen of per jaar bij 30 jaar). Zo zie je of je vermogen echt meer waard wordt."><td>Reëel rendement <span class="small muted">(na inflatie: ${infl.map((x,i)=>yrs[i]+' '+numIn(Math.round(x*10)/10)+'%').join(' · ')})${YTD&&ovCy==null?`<br>${cy}: CBS, gemiddelde van ${esc(perNl(YTD.from))} t/m ${esc(perNl(YTD.to))}; latere jaren: ${cpiOn()?'jouw persoonlijke inflatie':'Instellingen'}`:''}</span></td>${real.map((v,i)=>A(Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):'–',v<0?'neg':'pos')+X(pBase(i)?(v<0?'−':'+')+P(Math.abs(v)/pBase(i)):'')).join('')}</tr>
+    <tr title="Verwacht rendement min de inflatie (Instellingen of per jaar bij 30 jaar). Zo zie je of je vermogen echt meer waard wordt."><td>Reëel rendement <span class="small muted">(na inflatie: ${infl.map((x,i)=>yrs[i]+' '+numIn(Math.round(x*10)/10)+'%').join(' · ')})${YTD&&ovCy==null?`<br>${cy}: ${persY!=null?'jouw persoonlijke inflatie':'CBS landelijk'}, gemiddelde van ${esc(perNl(YTD.from))} t/m ${esc(perNl(YTD.to))}; latere jaren: ${cpiOn()?'jouw persoonlijke inflatie':'Instellingen'}`:''}</span></td>${real.map((v,i)=>A(Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):'–',v<0?'neg':'pos')+X(pBase(i)?(v<0?'−':'+')+P(Math.abs(v)/pBase(i)):'')).join('')}</tr>
     ${scen?`<tr class="muted"><td class="small" colspan="${1+yrs.length*2}" style="padding-top:12px"><b>Scenario's</b>: verwacht rendement op je vermogen als goud, aandelen en crypto anders uitpakken (in te stellen bij Instellingen)</td></tr>
     ${scRow(`Voorzichtig (beleggingen ${scLow}%)`,key.map((v,i)=>v-tot[i]+scen.low[i]),`Goud, aandelen en crypto leveren ${scLow}% per jaar op. Rente op sparen en deposito's blijft gelijk.`)}
     ${scRow('Neutraal (je eigen verwachting)',key,'Het verwachte rendement dat je per rekening hebt ingesteld.')}
@@ -3686,6 +3698,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal();
     if(t.classList?.contains('subnew')){ e.preventDefault(); addSub(t.dataset.cat,t.value); }
     else if(t.id==='newCat_uit'||t.id==='newCat_in'){ e.preventDefault(); document.querySelector(`[data-a=catAdd][data-kind="${t.id.slice(7)}"]`).click(); }
     else if(t.classList?.contains('catname')||t.classList?.contains('subname')||t.classList?.contains('pfield')||t.id==='anFrom'||t.id==='anTo'||t.id==='anYm'){ e.preventDefault(); t.blur(); } } });
+document.addEventListener('change',e=>{ const t=e.target; if(t&&t.id==='cpiMode'){ cpiMode=t.value; keepScroll(); } });
 document.addEventListener('input',e=>{ const t=e.target; if(t&&t.id==='zoek'){ const k=t.dataset.kind; zoekQ[k]=t.value; const r=document.getElementById('zoekRes'); if(r) r.innerHTML=zoekHtml(k); } });
 window.addEventListener('hashchange',()=>{ closeModal(); render(); window.scrollTo(0,0); });
 
