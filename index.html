@@ -3051,7 +3051,7 @@ function expRendCard(){
   const A=(html,cls='')=>`<td class="n amt ${cls}">${html}</td>`, X=(html='')=>`<td class="n aux">${html}</td>`;
   const pct=(v,i,sign='')=>pBase(i)&&Math.abs(v)>=1?sign+P(Math.abs(v)/pBase(i)):'';
   const rows=ordered.map(a=>`<tr><td><a href="#rendement" data-a="editAcc" data-id="${a.id}" title="Rentepercentage of verwacht rendement instellen" style="color:inherit;font-weight:600;text-decoration:none">${esc(accName(a))} ✎</a> ${badge(a)} <span class="small muted">· ${accInfo(a)}</span></td>${yrs.map((y,i)=>{ const v=per[a.id]?per[a.id][i]:0, ab=avgBal(a.id,i);
-      return A(v>=1?'<b>'+E(v)+'</b>':'<span class="muted">–</span>')+X(ab>=1&&(hasRate(a)||TYPES[a.type].waarde)?`<span title="Gemiddeld verwacht saldo in ${y}">${E(ab)}</span>`:''); }).join('')}</tr>`).join('');
+      return A(Math.abs(v)>=1?'<b>'+(v<0?'−':'')+E(Math.abs(v))+'</b>':'<span class="muted">–</span>',v<=-1?'neg':'')+X(ab>=1&&(hasRate(a)||TYPES[a.type].waarde)?`<span title="Gemiddeld verwacht saldo in ${y}">${E(ab)}</span>`:''); }).join('')}</tr>`).join('');
   const sumRow=(label,vals,{cls='',sign='',neg=false,title='',tips=null}={})=>`<tr class="${cls}" ${title?`title="${esc(title)}"`:''}><td>${label}</td>${vals.map((v,i)=>(tips&&tips[i]?`<td class="n amt ${neg?'neg':''}" title="${esc(tips[i])}" style="cursor:help;text-decoration:underline dotted">${Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–'}</td>`:A(Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–',neg?'neg':(sign==='+'?(v<0?'neg':'pos'):'')))+X(pct(v,i,neg||v<0?'−':(sign==='+'?'+':'')))).join('')}</tr>`;
   const rS_=numIn(Math.round(rS*100)/100);
   const key=tot.map((v,i)=>v-lostY[i]+gainY[i]);
