@@ -622,6 +622,9 @@ function valueAt(accId, dateStr){ let r=null; for(const m of measOf(accId)){ if(
 /* Stand aan het eind van maand ym: het laatst ingevoerde saldo tot en met de laatste dag van die maand */
 function monthEnd(accId, ym){ const m1=valueAt(accId,lastDay(ym)); if(m1) return m1; const nf=iYm(ymI(ym)+1)+'-01', m2=valueAt(accId,nf); return m2&&m2.date===nf?m2:null; } // alleen de allereerste stand van een rekening op de 1e telt als beginstand
 function currentOf(accId){ const ms=measOf(accId); return ms[ms.length-1]||null; }
+/* Rentewijzigingen op de kaart: sinds wanneer de huidige rente geldt en de eerstvolgende wijziging */
+function rateNote(a){ const R=(a.rates||[]).slice().sort((x,y)=>x.from<y.from?-1:1); if(!R.length) return ''; const t=todayStr(), past=R.filter(r=>r.from<=t).pop(), next=R.find(r=>r.from>t);
+  return (past?` (sinds ${dNl(past.from)})`:'')+(next?` · <b>rentewijziging per ${dNl(next.from)}: ${numIn(+next.pct)}%</b>`:''); }
 function rateAt(acc,date){ let r=+acc.rente||0; for(const x of (acc.rates||[]).slice().sort((a,b)=>a.from<b.from?-1:1)) if(x.from<=date) r=+x.pct; return r; }
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d||'');
 function payoutLabel(a){
@@ -818,6 +821,8 @@ function cpiFixAdj(y,fixNowByKey){ const P=cpiProj(); let t=0; const inY={};
   for(const k of new Set([...Object.keys(inY),...Object.keys(fixNowByKey)])) t+=((inY[k]||0)-(fixNowByKey[k]||0))*((P.F[k]||{})[y]??1);
   return t; }
 function fixNowByKey(){ const o={}; for(const r of S.recurring) if(r.kind==='uit'&&dueActiveNow(r)){ const k=recKey(r); o[k]=(o[k]||0)+ +r.amount*12/(+r.freq||1); } return o; }
+/* Inflatie van het lopende jaar tot nu toe: gemiddelde van de CBS-maandcijfers (t.o.v. een jaar eerder) van januari t/m de laatst bekende maand */
+function ytdInfl(){ const M=S.cpi&&S.cpi.natM; if(!M) return null; const y=String(curY()), ks=Object.keys(M).filter(k=>k.slice(0,4)===y).sort(); if(!ks.length) return null; return {v:Math.round(sum(ks.map(k=>M[k]))/ks.length*100)/100, from:ks[0], to:ks[ks.length-1], n:ks.length}; }
 function baseInfl(y){ if(cpiOn()){ if(y>curY()) return cpiProj().rate[y]??S.settings.infl; return cpiRows().now; } return S.settings.infl; }
 
 /* ---- Ophalen bij het CBS (open data, geen account nodig) ---- */
@@ -844,6 +849,7 @@ async function cpiFetch(manual){
     const cats={}, hist={}; let period='';
     for(const r of cur.sort((a,b)=>a.per<b.per?-1:1)){ if(!keep(r.code)||r.yoy==null) continue; cats[r.code]={t:r.t,yoy:+r.yoy,w:r.w!=null?+r.w:null,per:r.per}; (hist[r.code] ||= []).push(+r.yoy); if(r.per>period) period=r.per; }
     for(const [c,a] of Object.entries(hist)) if(a.length>=6) cats[c].avg12=Math.round(sum(a)/a.length*100)/100;
+    const natM={}; for(const r of cur) if(r.code==='000000'&&r.yoy!=null) natM[r.per]=+r.yoy;
     if(!Object.keys(cats).length) throw new Error('Geen cijfers ontvangen');
     let long={}, longFrom=null, longTo=null;
     try{ const yrs=[]; for(let y=curY()-10;y<curY();y++) yrs.push(y+'JJ00');
@@ -851,11 +857,11 @@ async function cpiFetch(manual){
       for(const r of old){ if(!keep(r.code)||r.yoy==null) continue; (acc[r.code] ||= []).push(+r.yoy); const yy=+r.per.slice(0,4); longFrom=Math.min(longFrom??yy,yy); longTo=Math.max(longTo??yy,yy); }
       for(const [c,a] of Object.entries(acc)) if(a.length>=5) long[c]=Math.round(sum(a)/a.length*100)/100;
     }catch(e){ long={}; }
-    S.cpi={at:todayStr(),period,cats,long,longFrom,longTo}; save(); if(manual) toast('CBS-cijfers bijgewerkt');
+    S.cpi={at:todayStr(),period,cats,long,longFrom,longTo,natM}; save(); if(manual) toast('CBS-cijfers bijgewerkt');
   }catch(e){ cpiErr=(e&&e.name==='AbortError')?'Het CBS reageert niet.':(String(e.message||e).includes('fetch')||e instanceof TypeError)?'Je browser kan de CBS-cijfers niet rechtstreeks ophalen.':String(e.message||e); if(manual) toast('Ophalen lukt niet'); }
   cpiBusy=false; _cpiMemo=null; keepScroll();
 }
-function cpiAuto(){ if(cpiTried||cpiBusy) return; const old=!S.cpi||!S.cpi.at||daysBetween(S.cpi.at,todayStr())>14; if(!old) return; cpiTried=true; setTimeout(()=>cpiFetch(false),50); }
+function cpiAuto(){ if(cpiTried||cpiBusy) return; const old=!S.cpi||!S.cpi.at||!S.cpi.natM||daysBetween(S.cpi.at,todayStr())>14; if(!old) return; cpiTried=true; setTimeout(()=>cpiFetch(false),50); }
 const perNl=p=>{ const m=String(p||'').match(/^(\d{4})MM(\d\d)$/); return m?mLong(m[1]+'-'+m[2]):p||''; };
 
 function cpiCard(){
@@ -1031,7 +1037,7 @@ function pastAccRet(ym){
     else if(t.waarde){ const b=monthEnd(a.id,iYm(ymI(ym)-1)), e=monthEnd(a.id,ym); if(b&&e&&e.date!==b.date) v=e.value-b.value-sum(S.flows.filter(f=>f.acc===a.id&&f.date>b.date&&f.date<=e.date).map(f=>+f.amount)); }
     else if(a.type==='deposito') v=depPay(a,ym,ym).eur;
     else v=savPayAmt(a,ym);
-    if(Math.abs(v)>=0.5) L.push({txt:accName(a),amt:v}); }
+    if(Math.abs(v)>=0.5) L.push({txt:accName(a),amt:v,id:a.id}); }
   return L;
 }
 /* Hele jaar: waar komen de niet verklaarde verschillen samen vandaan? */
@@ -2348,7 +2354,7 @@ function vRekeningen(){
     const fl=S.flows.filter(f=>f.acc===a.id).sort((x,y)=>x.date<y.date?1:-1);
     const rts=(a.rates||[]).slice().sort((x,y)=>x.from<y.from?1:-1), ints=S.interest.filter(x=>x.acc===a.id).sort((x,y)=>x.date<y.date?1:-1);
     const fc=hasRate(a)&&!isLijf(a)?savingsForecast(a):null;
-    return `<div class="card acard${openHist[a.id]?' wide':''}"><div class="acc"><div><div class="nm">${esc(accName(a))}${a.closed?` <span class="badge w">gesloten ${dNl(a.closed)}</span>`:''}</div><div class="row small muted" style="gap:6px;margin-top:3px"><span class="badge">${esc(t.label)}</span>${isLijf(a)?'<span class="badge d">geblokkeerd · box 1</span>':a.besch?'<span class="badge g">direct beschikbaar</span>':'<span class="badge d">vastgezet / niet direct</span>'}${hasRate(a)?`<span>${numIn(rateAt(a,todayStr()))}% rente · ${endOnly(a)?'rente op de einddatum':esc(RFREQ[a.renteFreq]||'')}${a.renteDag?' · '+esc(payoutLabel(a)):''}${a.inleg?' · inleg '+E(a.inleg)+' p/m':''}</span>`:''}</div></div>
+    return `<div class="card acard${openHist[a.id]?' wide':''}"><div class="acc"><div><div class="nm">${esc(accName(a))}${a.closed?` <span class="badge w">gesloten ${dNl(a.closed)}</span>`:''}</div><div class="row small muted" style="gap:6px;margin-top:3px"><span class="badge">${esc(t.label)}</span>${isLijf(a)?'<span class="badge d">geblokkeerd · box 1</span>':a.besch?'<span class="badge g">direct beschikbaar</span>':'<span class="badge d">vastgezet / niet direct</span>'}${hasRate(a)?`<span>${numIn(rateAt(a,todayStr()))}% rente${rateNote(a)} · ${endOnly(a)?'rente op de einddatum':esc(RFREQ[a.renteFreq]||'')}${a.renteDag?' · '+esc(payoutLabel(a)):''}${a.inleg?' · inleg '+E(a.inleg)+' p/m':''}</span>`:''}</div></div>
       <div><div class="v">${cur?E2(cur.value):'<span class="muted" style="font-size:16px">onbekend</span>'}</div><div class="small muted" style="text-align:right">${cur?'peildatum '+dNl(cur.date):'nog geen meting'}</div></div></div>
       ${isLijf(a)?lfBlock(a):a.type==='deposito'&&hasRate(a)&&cur?depositLine(a,cur):fc?`<div class="small muted" style="margin-top:8px">Verwachte rente komende 12 maanden: <b>${E(fc.int12)}</b> · verwacht saldo over 12 maanden: <b>${E(fc.rows[11].bal)}</b></div>`:''}
       ${a.type==='goud'?goldBlock(a):''}
@@ -2976,8 +2982,8 @@ function vInvesteringen(){
   <p class="small muted" style="margin-top:8px">Hier staan alle losse uitgaven boven ${E(thr)} (grensbedrag bij Instellingen) en alles wat gepland staat. Kleinere losse uitgaven vind je bij Uitgaven → Per maand. In de planning telt een grote uitgave altijd volledig in de maand van betaling; afschrijven geldt voor Analyse en het Maandoverzicht.</p></div>`;
 }
 function expRendCard(){
-  // 2026 tijdelijk overslaan: de saldi per 1 januari 2026 zijn niet volledig ingevuld. Vanaf 2027 begint het overzicht weer bij het lopende jaar.
-  const cy=curY(), N=3, firstY=cy===2026?2027:cy, c=ymI(curYm()), months=ymI((firstY+N-1)+'-12')-c, sim=expReturnSim(Math.max(1,months));
+  // dit jaar: werkelijk tot en met deze maand + verwacht voor de rest; daarna 3 jaar vooruit
+  const cy=curY(), N=4, firstY=cy, c=ymI(curYm()), months=ymI((firstY+N-1)+'-12')-c, sim=expReturnSim(Math.max(1,months));
   const yrs=Array.from({length:N},(_,i)=>firstY+i), per={}, tot=yrs.map(()=>0), sure=yrs.map(()=>0), exp=yrs.map(()=>0);
   const balSum={}, balN={};
   sim.forEach((m,k)=>{ const y=+iYm(c+k+1).slice(0,4), yi=yrs.indexOf(y); if(yi<0) return;
@@ -2991,9 +2997,11 @@ function expRendCard(){
       ...(inY.length?['In '+y+':',...inY.map(line)]:[]), ...(before.length?['Eerder:',...before.map(line)]:[])].join('\n'); };
   sim.forEach((m,k)=>{ const y=+iYm(c+k+1).slice(0,4), yi=yrs.indexOf(y); if(yi<0) return; tot[yi]+=m.total;
     for(const x of m.byAcc){ (per[x.id] ||= yrs.map(()=>0))[yi]+=x.amt; if(rendSure(accById(x.id))&&!x.reinv) sure[yi]+=x.amt; else exp[yi]+=x.amt; } });
+  const realized=yrs.map(()=>0);
+  for(let i=ymI(cy+'-01');i<=c;i++) for(const x of pastAccRet(iYm(i))){ (per[x.id] ||= yrs.map(()=>0))[0]+=x.amt; tot[0]+=x.amt; realized[0]+=x.amt; const a=accById(x.id); if(a&&rendSure(a)) sure[0]+=x.amt; else exp[0]+=x.amt; }
   // saldo op 1 januari per rekening: dit jaar = werkelijk (31 dec vorig jaar), later = uit de berekening
   const accs=openAccs().filter(a=>currentOf(a.id));
-  const startBal=(a,y)=>{ if(y===cy){ const m=valueAt(a.id,cy+'-01-01'); if(m) return m.value; if(a.start && a.start>=cy+'-01-01') return 0; const f=measOf(a.id)[0]; return f&&f.date.slice(0,4)<=String(cy)?(f.date>=cy+'-01-01'&&a.start?0:f.value):0; }
+  const startBal=(a,y)=>{ if(y===cy){ const m=monthEnd(a.id,(cy-1)+'-12'); if(m) return m.value; if(a.start && a.start>=cy+'-01-01') return 0; const f=measOf(a.id)[0]; return f&&f.date.slice(0,4)<=String(cy)?(f.date>=cy+'-01-01'&&a.start?0:f.value):0; }
     const k=ymI(y+'-01')-c-1; const r=sim[k]; if(r && r.bal[a.id]!=null) return r.bal[a.id];
     if(a.type==='deposito'&&endDateOf(a)&&endDateOf(a).slice(0,4)<String(y)){ const mt=maturityOf(a); return mt&&mt.amount!=null?mt.amount:(currentOf(a.id)||{}).value||0; }
     return (currentOf(a.id)||{}).value||0; };
@@ -3008,21 +3016,22 @@ function expRendCard(){
   const projVerm=y=>{ const idx=ymI((y-1)+'-12')-c-1; if(idx<0) return monthStatus(curYm()).total; return kp[idx]?kp[idx].end:null; };
   const vermStart=yrs.map(y=>y===cy?sum(accs.map(a=>startBal(a,y))):projVerm(y));
   // gemiddeld vermogen per jaar (basis voor de percentages bij de totalen); dit jaar: alleen de resterende maanden, omgerekend naar een heel jaar
-  const vermAvg=yrs.map(y=>{ const vals=kp.filter(r=>r.ym.slice(0,4)===String(y)).map(r=>r.end); return vals.length?sum(vals)/vals.length:null; });
+  const vermAvg=yrs.map(y=>{ const vals=kp.filter(r=>r.ym.slice(0,4)===String(y)).map(r=>r.end); if(y===cy) for(let i=ymI(cy+'-01');i<=c;i++){ const st=monthStatus(iYm(i)); if(st.known) vals.push(st.total); } return vals.length?sum(vals)/vals.length:null; });
   const nRest=kp.filter(r=>r.ym.slice(0,4)===String(cy)).length;
-  const pBase=i=>{ const v=vermAvg[i]; if(!v) return 0; return i===0&&yrs[0]===cy?v*nRest/12:v; };
+  const pBase=i=>{ const v=vermAvg[i]; return v||0; };
   // basis voor de percentages: rekeningen die in dat jaar rente/rendement kunnen opleveren
   const active=(a,y)=>!(a.type==='deposito'&&endDateOf(a)&&endDateOf(a)<y+'-01-01');
   const baseOf=(a,y)=>{ const b=startBal(a,y); if(b>0) return b; if(a.start&&a.start.slice(0,4)===String(y)) return (currentOf(a.id)||{}).value||0; return 0; };
   const sureBase=yrs.map(y=>sum(accs.filter(a=>rendSure(a)&&active(a,y)).map(a=>baseOf(a,y))));
   const expBase=yrs.map(y=>sum(accs.filter(a=>!rendSure(a)&&(hasRate(a)||TYPES[a.type].waarde)).map(a=>baseOf(a,y))));
   const pc=(v,b)=>b>0&&v?` <span class="muted" style="font-size:12.5px">${P(v/b)}</span>`:'';
-  const accInfo=a=>{ const t=TYPES[a.type], cur=currentOf(a.id);
+  const accInfo=a=>{ const t=TYPES[a.type], cur=currentOf(a.id)||{value:0}; if(a.closed) return 'gesloten '+dNl(a.closed);
     if(a.type==='deposito') return `<b>${E(cur.value)}</b> · ${numIn(rateAt(a,todayStr()))}% · ${endOnly(a)?'rente op de einddatum':esc(RFREQ[a.renteFreq]||'')}${endDateOf(a)?' · tot '+dNl(endDateOf(a)):''}`;
     if(t.waarde) return `${E(cur.value)} · ${numIn(+a.expRend||0)}% verwacht per jaar`;
     return hasRate(a)?`${E(cur.value)} · ${numIn(rateAt(a,todayStr()))}% rente (variabel)`:`${E(cur.value)} · geen rente`; };
   const badge=a=>rendSure(a)?'<span class="badge g">zeker</span>':(hasRate(a)||TYPES[a.type].waarde)?'<span class="badge">verwacht</span>':'';
-  const ordered=[...accs.filter(rendSure),...accs.filter(a=>!rendSure(a))];
+  const accsR=[...accs,...S.accounts.filter(a=>!accs.includes(a)&&!isLijf(a)&&per[a.id]&&Math.abs(per[a.id][0])>=1)];
+  const ordered=[...accsR.filter(rendSure),...accsR.filter(a=>!rendSure(a))];
   // twee kolommen per jaar: bedrag (altijd precies onder elkaar) en een hulpkolom (gem. saldo of %)
   const A=(html,cls='')=>`<td class="n amt ${cls}">${html}</td>`, X=(html='')=>`<td class="n aux">${html}</td>`;
   const pct=(v,i,sign='')=>pBase(i)&&Math.abs(v)>=1?sign+P(Math.abs(v)/pBase(i)):'';
@@ -3031,7 +3040,8 @@ function expRendCard(){
   const sumRow=(label,vals,{cls='',sign='',neg=false,title='',tips=null}={})=>`<tr class="${cls}" ${title?`title="${esc(title)}"`:''}><td>${label}</td>${vals.map((v,i)=>(tips&&tips[i]?`<td class="n amt ${neg?'neg':''}" title="${esc(tips[i])}" style="cursor:help;text-decoration:underline dotted">${Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–'}</td>`:A(Math.abs(v)>=1?(v<0||neg?'−':sign)+E(Math.abs(v)):'–',neg?'neg':(sign==='+'?(v<0?'neg':'pos'):'')))+X(pct(v,i,neg||v<0?'−':(sign==='+'?'+':'')))).join('')}</tr>`;
   const rS_=numIn(Math.round(rS*100)/100);
   const key=tot.map((v,i)=>v-lostY[i]+gainY[i]);
-  const infl=yrs.map(y=>+yp(y).infl||0);
+  const YTD=ytdInfl(), ovCy=(S.years[cy]||{}).infl;
+  const infl=yrs.map(y=>y===cy&&ovCy==null&&YTD?YTD.v:+yp(y).infl||0);
   const real=key.map((v,i)=>v-pBase(i)*infl[i]/100);
   // scenario's: alleen goud, aandelen en crypto rekenen anders; de rekenstappen blijven gelijk
   const hasW=accs.some(a=>TYPES[a.type].waarde);
@@ -3041,9 +3051,9 @@ function expRendCard(){
   // verwachting onthouden voor later (verwacht tegenover werkelijk); alleen voor jaren die nog moeten beginnen
   rememberForecast(yrs.map((y,i)=>({y,eur:key[i],pct:pBase(i)?key[i]/pBase(i):null})).filter(x=>x.y>cy));
   const scRow=(label,vals,title)=>`<tr title="${esc(title)}"><td class="small">${label}</td>${vals.map((v,i)=>A(Math.abs(v)>=1?(v<0?'−':'')+E(Math.abs(v)):'–',v<0?'neg':'')+X(pct(v,i,v<0?'−':''))).join('')}</tr>`;
-  return `<div class="card"><h2>Verwacht rendement komende jaren</h2><p class="small muted">Per rekening: rente/rendement per jaar en het gemiddelde saldo, alsof er niets wordt uitgegeven; het percentage staat bij de rekening. Onderaan twee rekenstappen (aankopen en spaaroverschot) en daaronder het belangrijkste cijfer: het <b>verwachte rendement op je vermogen</b>, als % van je gemiddelde vermogen. <span class="badge g">zeker</span> vaste rente · <span class="badge">verwacht</span> schatting.</p>
+  return `<div class="card"><h2>Verwacht rendement komende jaren</h2><p class="small muted">De eerste kolom is dit jaar: wat er tot en met deze maand werkelijk is opgebracht (ontvangen of berekende rente, koerswinst en -verlies, net als bij Planning per maand) plus de verwachting voor de rest van het jaar. Per rekening: rente/rendement per jaar en het gemiddelde saldo, alsof er niets wordt uitgegeven; het percentage staat bij de rekening. Onderaan twee rekenstappen (aankopen en spaaroverschot) en daaronder het belangrijkste cijfer: het <b>verwachte rendement op je vermogen</b>, als % van je gemiddelde vermogen. <span class="badge g">zeker</span> vaste rente · <span class="badge">verwacht</span> schatting.</p>
     <div class="tablewrap"><table class="rtab">
-    <tr><th rowspan="2">Rekening</th>${yrs.map(y=>`<th class="n" colspan="2" style="text-align:center;border-bottom:0">${y}${y===cy?' (rest)':''}</th>`).join('')}</tr>
+    <tr><th rowspan="2">Rekening</th>${yrs.map(y=>`<th class="n" colspan="2" style="text-align:center;border-bottom:0">${y}${y===cy?' (werkelijk + rest verwacht)':''}</th>`).join('')}</tr>
     <tr>${yrs.map(()=>`<th class="n amt">Bedrag</th><th class="n aux">gem. saldo / %</th>`).join('')}</tr>
     ${rows}
     ${sumRow('<span class="badge g">zeker</span> deposito\'s',sure,{title:'% t.o.v. het gemiddelde vermogen in dat jaar'})}
@@ -3054,7 +3064,7 @@ function expRendCard(){
     <tr class="muted" title="Inkomsten − uitgaven in dat jaar; gaat naar je spaarrekening"><td class="small">Overschot (inkomsten − uitgaven)</td>${surY.map(v=>A(Math.abs(v)>=1?(v<0?'−':'')+E(Math.abs(v)):'–',v<0?'neg':'')+X()).join('')}</tr>
     ${sumRow(`<span class="muted small">+ Rente over gespaard overschot (rekenstap, ${rS_}%)</span>`,gainY,{sign:'+',cls:'muted',title:`Rekenstap: wat je per maand overhoudt gaat naar je spaarrekening en levert daar rente op (gemiddelde spaarrente ${rS_}%).`})}
     ${sumRow('<b>Verwacht rendement op je vermogen</b>',key,{cls:'tot keyrow',title:'Rente en rendement over het geld dat je echt hebt, als % van je gemiddelde vermogen in dat jaar. Dit cijfer zegt hoe goed je vermogen het doet, los van wat je uitgeeft.'})}
-    <tr title="Verwacht rendement min de inflatie (Instellingen of per jaar bij 30 jaar). Zo zie je of je vermogen echt meer waard wordt."><td>Reëel rendement <span class="small muted">(na ${cpiOn()?'jouw persoonlijke ':''}inflatie: ${[...new Set(infl.map(x=>Math.round(x*10)/10))].map(numIn).join(' / ')}%)</span></td>${real.map((v,i)=>A(Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):'–',v<0?'neg':'pos')+X(pBase(i)?(v<0?'−':'+')+P(Math.abs(v)/pBase(i)):'')).join('')}</tr>
+    <tr title="Verwacht rendement min de inflatie (Instellingen of per jaar bij 30 jaar). Zo zie je of je vermogen echt meer waard wordt."><td>Reëel rendement <span class="small muted">(na inflatie: ${infl.map((x,i)=>yrs[i]+' '+numIn(Math.round(x*10)/10)+'%').join(' · ')})${YTD&&ovCy==null?`<br>${cy}: CBS, gemiddelde van ${esc(perNl(YTD.from))} t/m ${esc(perNl(YTD.to))}; latere jaren: ${cpiOn()?'jouw persoonlijke inflatie':'Instellingen'}`:''}</span></td>${real.map((v,i)=>A(Math.abs(v)>=1?(v<0?'−':'+')+E(Math.abs(v)):'–',v<0?'neg':'pos')+X(pBase(i)?(v<0?'−':'+')+P(Math.abs(v)/pBase(i)):'')).join('')}</tr>
     ${scen?`<tr class="muted"><td class="small" colspan="${1+yrs.length*2}" style="padding-top:12px"><b>Scenario's</b>: verwacht rendement op je vermogen als goud, aandelen en crypto anders uitpakken (in te stellen bij Instellingen)</td></tr>
     ${scRow(`Voorzichtig (beleggingen ${scLow}%)`,key.map((v,i)=>v-tot[i]+scen.low[i]),`Goud, aandelen en crypto leveren ${scLow}% per jaar op. Rente op sparen en deposito's blijft gelijk.`)}
     ${scRow('Neutraal (je eigen verwachting)',key,'Het verwachte rendement dat je per rekening hebt ingesteld.')}
