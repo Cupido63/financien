@@ -1208,6 +1208,9 @@ function lineChart({labels,series,h=250,hollow=[],W=760,nowI=null,id=''}){
     if(n<=60) s.values.forEach((v,i)=>{ if(v==null) return; const ho=hollow.includes(i)&&s.markHollow;
       g+=`<circle cx="${x(i)}" cy="${y(v)}" r="${ho?4:3}" fill="${ho?'#fff':s.color}" stroke="${s.color}" stroke-width="2"><title>${esc(s.name)} · ${esc(labels[i])}: ${esc(E(v))}${ho?' (onvolledig)':''}</title></circle>`; });
   }
+  { const step=n<2?(W-pl-pr):(W-pl-pr)/(n-1); g+=`<line class="hl" x1="0" x2="0" y1="${pt}" y2="${H-pb}" stroke="#1d5fbf" stroke-width="1" opacity="0"/>`;
+    for(let i=0;i<n;i++){ const parts=series.map(s=>s.values[i]==null?null:`${s.name}: ${E(s.values[i])}`).filter(Boolean); if(!parts.length) continue;
+      g+=`<rect class="hit" data-x="${x(i).toFixed(1)}" x="${(x(i)-step/2).toFixed(1)}" y="${pt}" width="${step.toFixed(1)}" height="${H-pt-pb}" fill="transparent"><title>${esc(labels[i]+'\n'+parts.join('\n'))}</title></rect>`; } }
   const leg=series.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
   if(W>760) return `<div class="chart" ${id?`id="${id}"`:''} style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" role="img" style="width:${W}px;max-width:none;height:auto">${g}</svg></div><div class="legend">${leg}</div>`;
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg></div><div class="legend">${leg}</div>`;
@@ -3722,7 +3725,11 @@ window.addEventListener('hashchange',()=>{ closeModal(); render(); window.scroll
     if(!txt){ const g=t.closest('rect,circle,path,polygon,g'); const ti=g&&g.querySelector&&g.querySelector(':scope > title'); if(ti) txt=ti.textContent; }
     if(!txt) return;
     sheet.innerHTML='<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"></div><button id="tapTipX" class="btn ghost sm" aria-label="Sluiten" style="margin:-6px -8px 0 0">✕</button></div>';
-    sheet.firstChild.firstChild.textContent=txt; sheet.style.display='block'; e.stopPropagation(); });
+    sheet.firstChild.firstChild.textContent=txt; sheet.style.display='block'; hlAt(t.closest('rect.hit')); e.stopPropagation(); });
+  const hlAt=r=>{ document.querySelectorAll('svg line.hl').forEach(l=>l.setAttribute('opacity','0')); if(!r) return; const l=r.ownerSVGElement&&r.ownerSVGElement.querySelector('line.hl'); if(l){ l.setAttribute('x1',r.dataset.x); l.setAttribute('x2',r.dataset.x); l.setAttribute('opacity','.5'); } };
+  const showHit=r=>{ const ti=r.querySelector(':scope > title'); if(!ti) return; sheet.innerHTML='<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"></div><button id="tapTipX" class="btn ghost sm" aria-label="Sluiten" style="margin:-6px -8px 0 0">✕</button></div>'; sheet.firstChild.firstChild.textContent=ti.textContent; sheet.style.display='block'; hlAt(r); };
+  document.addEventListener('touchmove',e=>{ const tc=e.touches&&e.touches[0]; if(!tc) return; const el=document.elementFromPoint(tc.clientX,tc.clientY); const r=el&&el.closest&&el.closest('rect.hit'); if(r) showHit(r); },{passive:true});
+  document.addEventListener('mouseover',e=>{ const r=e.target.closest&&e.target.closest('rect.hit'); if(r) hlAt(r); });
   document.addEventListener('scroll',e=>{ if(!sheet.contains(e.target)) hide(); },true);
   window.addEventListener('hashchange',hide); })();
 load(); render(); initDb();
