@@ -1729,23 +1729,27 @@ function histAvg(kind){ const ms=lastFullMonths(kind==='uit'?baseN():12), set=ne
   const filled=Object.keys(per); return {avg:filled.length?sum(Object.values(per))/filled.length:0, n:filled.length}; }
 const isOnceRec = r => r.end && r.end===r.start;
 /* Rest van de lopende maand: wat na vandaag nog binnenkomt of wordt betaald (nog niet in je saldi) */
+/* Peildatum van de saldi in de lopende maand: de oudste laatste stand van de betaalrekeningen (niet vóór het eind van vorige maand).
+   Wat daarna gebeurt, zit nog niet in je saldi. */
+function curRefDate(){ const ym=curYm(), t=todayStr(), prevEnd=lastDay(iYm(ymI(ym)-1)); const B=S.accounts.filter(a=>a.type==='betaal'&&!isLijf(a)&&!(a.closed&&a.closed<=t)&&!(a.start&&a.start>t));
+  if(!B.length) return t; let d=t; for(const a of B){ const m=valueAt(a.id,t); const md=m?m.date:prevEnd; if(md<d) d=md; } return d<prevEnd?prevEnd:d; }
 function curRest(){
-  const ym=curYm(), today=todayStr(), incI=[], expI=[], inv=[];
+  const ym=curYm(), today=curRefDate(), realToday=todayStr(), incI=[], expI=[], inv=[];
   for(const r of S.recurring) if(r.kind==='in' && isOnceRec(r) && r.start===ym) incI.push({txt:r.name+(r.person?' ('+r.person+')':'')+' (verwacht)',amt:+r.amount});
   for(const e of S.expected) if(e.ym===ym||expDue(e)) (e.kind==='in'?incI:expI).push({txt:(e.note||e.cat)+(expDue(e)?' (verwacht '+mLong(e.ym)+', nog niet bevestigd)':' (verwacht)'),amt:+e.amount});
-  for(const a of S.actuals) if(!a.grid && ((a.date.slice(0,7)===ym && a.date>today) || isDue(a))){ const due=isDue(a), it={txt:(a.note||a.cat)+' ('+dNl(a.date)+(due?', gepland, nog niet bevestigd)':', nog te betalen)'),amt:+a.amount};
-    if(a.kind==='in') { it.txt=(a.note||a.cat)+' ('+dNl(a.date)+(due?', gepland, nog niet bevestigd)':', nog te ontvangen)'); incI.push(it); } else if(a.monthTotal==null) (isInv(a)?inv:expI).push(it); }
+  for(const a of S.actuals) if(!a.grid && ((a.date.slice(0,7)===ym && a.date>today) || isDue(a))){ const due=isDue(a), when=a.date>realToday?'nog te '+(a.kind==='in'?'ontvangen':'betalen'):'na je laatste saldo', it={txt:(a.note||a.cat)+' ('+dNl(a.date)+(due?', gepland, nog niet bevestigd)':', '+when+')'),amt:+a.amount};
+    if(a.kind==='in') { incI.push(it); } else if(a.monthTotal==null) (isInv(a)?inv:expI).push(it); }
   const mat=sum(openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today&&m.date.slice(0,7)===ym).map(m=>m.amount));
   // vaste/verwachte inkomsten van deze maand die nog niet als werkelijk zijn ingevoerd (bijv. salaris later in de maand)
   const regI=[], regE=[]; const onceAmt={}; for(const r of S.recurring) if(r.kind==='in'&&isOnceRec(r)&&r.start===ym) onceAmt[r.cat]=(onceAmt[r.cat]||0)+ +r.amount;
   for(const [c,o] of Object.entries(expIncome(ym))){ if(S.actuals.some(a=>a.kind==='in'&&a.grid&&a.cat===c&&a.date.slice(0,7)===ym)) continue; const v=sum(Object.values(o))-(onceAmt[c]||0); if(v>=1) regI.push({txt:c+' (verwacht, nog niet ingevoerd)',amt:v}); }
   // gewone uitgaven: nog niets ingevoerd voor deze maand → het gemiddelde voor de rest van de maand
-  if(!S.actuals.some(a=>a.kind==='uit'&&a.grid&&!isInv(a)&&a.date.slice(0,7)===ym)){ const dim=+lastDay(ym).slice(8), d=+today.slice(8), frac=Math.max(0,(dim-d)/dim), v=planExp(ym)*frac; if(v>=1) regE.push({txt:`Uitgaven rest van de maand (verwacht: gemiddelde × ${dim-d}/${dim} dagen)`,amt:v}); }
+  if(!S.actuals.some(a=>a.kind==='uit'&&a.grid&&!isInv(a)&&a.date.slice(0,7)===ym)){ const dim=+lastDay(ym).slice(8), d=today.slice(0,7)===ym?+today.slice(8):0, frac=Math.max(0,(dim-d)/dim), v=planExp(ym)*frac; if(v>=1) regE.push({txt:d?`Uitgaven na je laatste saldo (${dNl(today)}): gemiddelde × ${dim-d}/${dim} dagen`:`Uitgaven deze maand (verwacht: gemiddelde; er is nog geen saldo van ${mLong(ym)})`,amt:v}); }
   const net=sum(incI.map(x=>x.amt))-sum(expI.map(x=>x.amt))-sum(inv.map(x=>x.amt))+sum(regI.map(x=>x.amt))-sum(regE.map(x=>x.amt));
   return {incI,expI,inv,regI,regE,net,mat};
 }
 function actualMonthRow(ym){
-  const prev=iYm(ymI(ym)-1), sb=monthStatus(prev), se=monthStatus(ym), isCur=ym===curYm(), today=todayStr();
+  const prev=iYm(ymI(ym)-1), sb=monthStatus(prev), se=monthStatus(ym), isCur=ym===curYm(), today=isCur?curRefDate():todayStr();
   // lopende maand: losse bedragen tot en met vandaag als werkelijk, de rest van de maand als verwacht; eindvermogen = saldi van nu ± die rest
   const inM=a=>a.date.slice(0,7)===ym && !isDue(a) && (a.grid || !isCur || a.date<=today);
   const incR=S.actuals.filter(a=>a.kind==='in'&&a.grid&&inM(a)), incN=S.actuals.filter(a=>a.kind==='in'&&!a.grid&&inM(a));
