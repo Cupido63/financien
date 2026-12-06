@@ -957,12 +957,12 @@ function planExp(ym){
 }
 function prognosis(){
   const cy=curY(); const st=monthStatus(curYm()); const base=expenseBase(); const baseM=sum(Object.values(base.cats));
-  let v=st.total, infF=1, groF=1; const rows=[];
+  const CM=curMonthRow(curYm()); let v=CM.begin, infF=1, groF=1; const rows=[];
   /* Rest van het lopende jaar: volgende maand t/m december, plus losse uitgaven met een datum na vandaag in dit jaar */
   const cm=+curYm().slice(5,7), restM=12-cm; let rInc=0;
   for(let m=cm+1;m<=12;m++) for(const o of Object.values(expIncome(cy+'-'+pad(m)))) for(const x of Object.values(o)) rInc+=x;
   // rest van deze maand (zelfde als Planning per maand), daarna de maanden tot en met december
-  const CR=curRest(), crInc=sum(CR.regI.map(x=>x.amt))+sum(CR.incI.map(x=>x.amt)), crOne=sum(CR.inv.map(x=>x.amt))+sum(CR.expI.map(x=>x.amt)), crReg=sum(CR.regE.map(x=>x.amt));
+  const crInc=CM.inc+CM.sI, crOne=CM.sE+CM.sV, crReg=CM.exp;
   const rOne=crOne+sum(S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&a.date.slice(0,7)>curYm()&&a.date.slice(0,4)===String(cy)).map(a=>+a.amount))
     + sum(S.expected.filter(e=>e.kind==='uit'&&e.ym>curYm()&&e.ym.slice(0,4)===String(cy)).map(e=>+e.amount));
   const fixNow=fixedNowAnnual(), rFix=restM?fixedInMonths(cy,cm+1,12)-fixNow*restM/12:0;
@@ -970,7 +970,7 @@ function prognosis(){
   const RY=S.settings.rendYears??3, retY={};
   if(RY>0){ try{ const n=ymI((cy+RY)+'-12')-ymI(curYm()); if(n>0) for(const r of kortPlan(0,n).rows){ const yy=+r.ym.slice(0,4); retY[yy]=(retY[yy]||0)+r.ret; } }catch(e){} }
   rInc+=crInc;
-  const rExp=baseM*restM+rFix+rOne+crReg, rRet=retY[cy]!=null?retY[cy]:v*yp(cy).rend/100*restM/12;
+  const rExp=baseM*restM+rFix+rOne+crReg, rRet=CM.ret+(retY[cy]!=null?retY[cy]:v*yp(cy).rend/100*restM/12);
   const rest={months:restM,begin:v,inc:rInc,exp:rExp,oneOff:rOne,fix:rFix,ret:rRet,end:v+rRet+rInc-rExp};
   v=rest.end; const useCpi=cpiOn(), fnk=useCpi?fixNowByKey():null;
   for(let y=cy+1;y<=cy+30;y++){
@@ -1748,7 +1748,32 @@ function curRest(){
   const net=sum(incI.map(x=>x.amt))-sum(expI.map(x=>x.amt))-sum(inv.map(x=>x.amt))+sum(regI.map(x=>x.amt))-sum(regE.map(x=>x.amt));
   return {incI,expI,inv,regI,regE,net,mat};
 }
+/* Lopende maand: werkelijk wat is ingevoerd, aangevuld met verwachtingen.
+   Uitgaven: niets ingevoerd → het gemiddelde voor de hele maand; wel iets ingevoerd → dat bedrag + (resterende dagen / dagen in de maand) × het gemiddelde.
+   Inkomsten: per categorie het werkelijke bedrag, anders de verwachting. Eindvermogen = begin + inkomsten − uitgaven − grote uitgaven + rente/koers. */
+function curMonthRow(ym){
+  const prev=iYm(ymI(ym)-1), sb=monthStatus(prev), se=monthStatus(ym), today=todayStr();
+  const inM=a=>a.date.slice(0,7)===ym && !isDue(a);
+  const incR=S.actuals.filter(a=>a.kind==='in'&&a.grid&&inM(a)), expR=S.actuals.filter(a=>a.kind==='uit'&&a.grid&&!isInv(a)&&inM(a));
+  const lbl=a=>(a.note||a.cat)+(a.date>today?' ('+dNl(a.date)+', gepland)':'');
+  const incI=S.actuals.filter(a=>a.kind==='in'&&!a.grid&&(inM(a)||isDue(a))).map(a=>({txt:lbl(a)+(isDue(a)?' (nog niet bevestigd)':''),amt:+a.amount}));
+  const expI=S.actuals.filter(a=>a.kind==='uit'&&!a.grid&&a.monthTotal==null&&!isInv(a)&&(inM(a)||isDue(a))).map(a=>({txt:lbl(a)+(isDue(a)?' (nog niet bevestigd)':''),amt:+a.amount}));
+  const inv=S.actuals.filter(a=>isInv(a)&&(inM(a)||isDue(a))).map(a=>({txt:lbl(a)+(isDue(a)?' (nog niet bevestigd)':''),amt:+a.amount}));
+  const onceAmt={}; for(const r of S.recurring) if(r.kind==='in'&&isOnceRec(r)&&r.start===ym){ incI.push({txt:r.name+(r.person?' ('+r.person+')':'')+' (verwacht)',amt:+r.amount}); onceAmt[r.cat]=(onceAmt[r.cat]||0)+ +r.amount; }
+  for(const e of S.expected) if(e.ym===ym||expDue(e)) (e.kind==='in'?incI:expI).push({txt:(e.note||e.cat)+(expDue(e)?' (verwacht '+mLong(e.ym)+', nog niet bevestigd)':' (verwacht)'),amt:+e.amount});
+  const regI=[]; for(const [c,o] of Object.entries(expIncome(ym))){ if(incR.some(a=>a.cat===c)) continue; const v=sum(Object.values(o))-(onceAmt[c]||0); if(v>=1) regI.push({txt:c+' (verwacht, nog niet ingevoerd)',amt:v}); }
+  const dim=+lastDay(ym).slice(8), day=today.slice(0,7)===ym?+today.slice(8):0, avg=planExp(ym), regE=[];
+  if(!expR.length){ if(avg>=1) regE.push({txt:`Uitgaven ${mLong(ym)} (verwacht: gemiddelde per maand, nog niets ingevoerd)`,amt:avg}); }
+  else { const rest=Math.max(0,dim-day); if(rest&&avg>=1) regE.push({txt:`Nog te verwachten: gemiddelde × ${rest}/${dim} dagen (rest van de maand)`,amt:avg*rest/dim}); }
+  const inc=sum(incR.map(a=>+a.amount))+sum(regI.map(x=>x.amt)), sI=sum(incI.map(x=>x.amt)), exp=sum(expR.map(a=>+a.amount))+sum(regE.map(x=>x.amt)), sE=sum(expI.map(x=>x.amt)), sV=sum(inv.map(x=>x.amt));
+  const incL=[...incR.map(a=>({txt:a.cat+(a.sub?' › '+a.sub:'')+' (ingevoerd)',amt:+a.amount})),...regI], expL=[...expR.map(a=>({txt:a.cat+(a.sub?' › '+a.sub:'')+' (ingevoerd)',amt:+a.amount})),...regE];
+  const rkL=pastAccRet(ym), rk=sum(rkL.map(x=>x.amt)), begin=sb.total, flow=inc+sI-exp-sE-sV, end=begin+flow+rk;
+  const mat=sum(openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date.slice(0,7)===ym).map(m=>m.amount));
+  const rkB=sum(rkL.filter(x=>{ const a=accById(x.id); return a&&a.besch; }).map(x=>x.amt));
+  return {ym,past:true,cur:true,begin,inc,exp,incL,expL,incI,expI,inv,sI,sE,sV,ret:rk,rk,rkL,un:0,unH:[],end,vrij:sb.besch+flow+mat+rkB,known:sb.known};
+}
 function actualMonthRow(ym){
+  if(ym===curYm()) return curMonthRow(ym);
   const prev=iYm(ymI(ym)-1), sb=monthStatus(prev), se=monthStatus(ym), isCur=ym===curYm(), today=isCur?curRefDate():todayStr();
   // lopende maand: losse bedragen tot en met vandaag als werkelijk, de rest van de maand als verwacht; eindvermogen = saldi van nu ± die rest
   const inM=a=>a.date.slice(0,7)===ym && !isDue(a) && (a.grid || !isCur || a.date<=today);
@@ -1832,7 +1857,7 @@ function kortPlan(off=kortOff,count=12){
   const mats=openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today);
   const inlegNB=sum(openAccs().filter(a=>!a.besch&&+a.inleg>0&&(!a.endDate||a.endDate>today)).map(a=>+a.inleg));
   const sim=expReturnSim(Math.max(1,H)), lost=cashInterest(Math.max(1,H));
-  const CR=curRest(); let v=st.total+CR.net, vr=st.besch+CR.net+CR.mat; const rows=[];
+  const CM=curMonthRow(curYm()); let v=CM.end, vr=CM.vrij; const rows=[];
   for(let k=1;k<=H;k++){
     const ym=iYm(c+k), inFirst=d=> d.slice(0,7)===ym;
     // reguliere inkomsten
@@ -3372,7 +3397,7 @@ const HELP={
   <li><b>Vaste lasten die veranderen</b> (Uitgaven → Vaste lasten / Inkomsten → Vaste inkomsten): alleen het verschil met nu telt, vanaf de maand van de wijziging. Stopt een lening van €300, dan dalen je uitgaven vanaf die maand met €300.</li>
   <li><b>Grote uitgaven:</b> tellen volledig mee in de maand van betaling (niet afgeschreven), want dan gaat het geld van je rekening.</li>
   <li><b>Rendement:</b> de eerste <b>{RY} jaar</b> per rekening: spaarrente en deposito-rente in de maand van uitkering (bij een spaarrekening met uitkering per jaar dus alles in die ene maand), met rente op rente, en het verwachte rendement per belegging. Daarna het percentage uit Instellingen over het hele vermogen.</li>
-  <li><b>Werkelijke maanden:</b> <b>Rendement / rente</b> is per rekening berekend, net als bij Rendement → Tot nu (ontvangen rente, anders de berekende rente in de maand van uitkering; bij beleggingen, goud en crypto de waardeverandering min aan- en verkopen). <b>Niet verklaard</b> is wat er dan nog overblijft tussen je saldi en wat er is ingevoerd. Klik of tik op het bedrag (🔍): je ziet de saldi per rekening en controles op inkomsten, uitgaven, saldo-datums en verschuivingen tussen maanden.</li><li><b>Deze maand:</b> wat al betaald of ontvangen is plus wat er later deze maand nog gepland staat (bijvoorbeeld een grote uitgave op de 30e). Het eindvermogen is je saldo van nu min die geplande uitgaven, plus geplande inkomsten.</li></ul>
+  <li><b>Werkelijke maanden:</b> <b>Rendement / rente</b> is per rekening berekend, net als bij Rendement → Tot nu (ontvangen rente, anders de berekende rente in de maand van uitkering; bij beleggingen, goud en crypto de waardeverandering min aan- en verkopen). <b>Niet verklaard</b> is wat er dan nog overblijft tussen je saldi en wat er is ingevoerd. Klik of tik op het bedrag (🔍): je ziet de saldi per rekening en controles op inkomsten, uitgaven, saldo-datums en verschuivingen tussen maanden.</li><li><b>Deze maand:</b> wat je al hebt ingevoerd, aangevuld met verwachtingen. Uitgaven: staat er nog niets, dan het gemiddelde voor de hele maand; staat er wel iets, dan dat bedrag plus het gemiddelde voor de dagen die nog komen (bijv. 25/31). Inkomsten: per categorie het ingevoerde bedrag, anders de verwachting. Grote en losse uitgaven van deze maand tellen volledig. Eindvermogen = begin + inkomsten − uitgaven − grote uitgaven + rente en koers.</li></ul>
   <p><i>Voorbeeld:</i> begin €76.000 + €5.500 inkomsten − €3.700 uitgaven − €6.000 warmtepomp + €90 rente = eind €71.890.</p>`],
  prognose:['Planning – per jaar (30 jaar)',`<p>Je vermogen per jaar, 30 jaar vooruit. Een berekening, geen garantie en geen beleggingsadvies.</p>
   <p><b>Per jaar:</b> vermogen begin + rendement + inkomsten − uitgaven = vermogen eind.</p>
