@@ -1687,7 +1687,7 @@ function vrijPlan(H){
       if(k===0){ for(let i=ev.length-1;i>=0;i--) if(ev[i].txt.startsWith('Rente: ')){ const a=S.accounts.find(z=>'Rente: '+accName(z)===ev[i].txt); if(a&&!a.besch) ev.splice(i,1); } if(Math.abs(CM.transferIn)>=1) ev.push({date:today,txt:CM.transferIn>0?'Overgeboekt naar vastgezette rekeningen (volgens je saldi)':'Teruggekomen van vastgezette rekeningen (volgens je saldi)',amt:-CM.transferIn,kind:CM.transferIn>0?'uitgave':'vrij'}); const mf=mats.filter(m=>m.date.slice(0,7)===ym); for(let i=ev.length-1;i>=0;i--) if(ev[i].txt.startsWith('Komt vrij: ')&&!mf.some(m=>'Komt vrij: '+m.acc.name===ev[i].txt)) ev.splice(i,1); }
       const end=k===0?CM.vrij:R.vrij;
       rows.push({ym,inc:R.inc,exp:R.exp,expBase:R.exp,expFix:0,inleg:k>0?inlegNB:0,events:ev,begin:prev,end}); prev=end; }
-    return {rows,start:sb.besch,mats,baseM:planExp(iYm(c+1)),inlegNB}; }
+    return {rows,start:monthStatus(curYm()).besch,mats,baseM:planExp(iYm(c+1)),inlegNB}; }
   const st=monthStatus(curYm()), today=todayStr(), c=ymI(curYm()), base=expenseBase(), baseM=sum(Object.values(base.cats)), fixNow=fixedNowAnnual();
   const mats=openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today).sort((a,b)=>a.date<b.date?-1:1);
   const inlegNB=sum(openAccs().filter(a=>!a.besch&&+a.inleg>0&&(!a.endDate||a.endDate>today)).map(a=>+a.inleg));
