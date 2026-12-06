@@ -1674,7 +1674,20 @@ function maturityOf(a){
   if(amt==null && cur){ const anchor=interestAnchor(a,cur.date); const yrs=Math.max(0,daysBetween(anchor,endDateOf(a)))/365; amt=cur.value*Math.pow(1+rateAt(a,cur.date)/100,yrs); est=true; }
   return {acc:a, date:endDateOf(a), amount:amt, est, cur, derived:!a.endDate};
 }
+/* Rente die op een vrij opneembare rekening terechtkomt: rente van spaar/betaalrekeningen met 'direct beschikbaar' en deposito-uitkeringen (naar de betaalrekening) */
+function vrijRet(L){ return (L||[]).filter(x=>{ if(x.toVrij) return true; if(x.reinv||!x.id) return false; const a=accById(x.id); return !!a && (a.besch || a.type==='deposito'); }); }
 function vrijPlan(H){
+  if(vrijFlows){ const c=ymI(curYm()), today=todayStr(), CM=curMonthRow(curYm()), kp=kortPlan(0,Math.max(1,H)).rows, sb=monthStatus(iYm(c-1));
+    const mats=openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today).sort((a,b)=>a.date<b.date?-1:1), inlegNB=sum(openAccs().filter(a=>!a.besch&&+a.inleg>0&&(!a.endDate||a.endDate>today)).map(a=>+a.inleg));
+    const rows=[]; let prev=sb.besch;
+    for(let k=0;k<=H;k++){ const R=k===0?CM:kp[k-1]; if(!R) break; const ym=R.ym;
+      const ev=[...R.inv.map(x=>({date:lastDay(ym),txt:x.txt,amt:-x.amt,kind:'aankoop'})),...R.expI.map(x=>({date:lastDay(ym),txt:x.txt,amt:-x.amt,kind:'uitgave'})),...R.incI.map(x=>({date:lastDay(ym),txt:x.txt,amt:x.amt,kind:'vrij'})),
+        ...mats.filter(m=>m.date.slice(0,7)===ym).map(m=>({date:m.date,txt:'Komt vrij: '+m.acc.name,amt:m.amount,kind:'vrij',est:m.est})),
+        ...(k===0?(R.rkL||[]).filter(x=>{ const a=accById(x.id); return a&&(a.besch||a.type==='deposito'); }):vrijRet(R.retL)).map(x=>({date:lastDay(ym),txt:'Rente: '+x.txt,amt:x.amt,kind:'vrij'}))];
+      if(k===0){ for(let i=ev.length-1;i>=0;i--) if(ev[i].txt.startsWith('Rente: ')){ const a=S.accounts.find(z=>'Rente: '+accName(z)===ev[i].txt); if(a&&!a.besch) ev.splice(i,1); } if(Math.abs(CM.transferIn)>=1) ev.push({date:today,txt:CM.transferIn>0?'Overgeboekt naar vastgezette rekeningen (volgens je saldi)':'Teruggekomen van vastgezette rekeningen (volgens je saldi)',amt:-CM.transferIn,kind:CM.transferIn>0?'uitgave':'vrij'}); const mf=mats.filter(m=>m.date.slice(0,7)===ym); for(let i=ev.length-1;i>=0;i--) if(ev[i].txt.startsWith('Komt vrij: ')&&!mf.some(m=>'Komt vrij: '+m.acc.name===ev[i].txt)) ev.splice(i,1); }
+      const end=k===0?CM.vrij:R.vrij;
+      rows.push({ym,inc:R.inc,exp:R.exp,expBase:R.exp,expFix:0,inleg:k>0?inlegNB:0,events:ev,begin:prev,end}); prev=end; }
+    return {rows,start:sb.besch,mats,baseM:planExp(iYm(c+1)),inlegNB}; }
   const st=monthStatus(curYm()), today=todayStr(), c=ymI(curYm()), base=expenseBase(), baseM=sum(Object.values(base.cats)), fixNow=fixedNowAnnual();
   const mats=openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date>today).sort((a,b)=>a.date<b.date?-1:1);
   const inlegNB=sum(openAccs().filter(a=>!a.besch&&+a.inleg>0&&(!a.endDate||a.endDate>today)).map(a=>+a.inleg));
@@ -1683,8 +1696,8 @@ function vrijPlan(H){
   for(let k=0;k<=H;k++){
     const ym=iYm(c+k), y=+ym.slice(0,4), m=+ym.slice(5,7), infF=Math.pow(1+S.settings.infl/100,Math.max(0,(c+k-ymI(curYm()))/12));
     const after=d=>d.slice(0,7)===ym && (k>0 || d>today);
-    if(k===0){ for(const a of S.actuals) if(a.kind==='uit'&&a.monthTotal==null&&isDue(a)) events.push({date:today,txt:(a.note||a.cat)+' (nog niet bevestigd)',amt:-a.amount,kind:isInv(a)?'aankoop':'uitgave'}); for(const e of S.expected) if(e.kind==='uit'&&expDue(e)) events.push({date:today,txt:'Verwacht: '+(e.note||e.cat)+' (nog niet bevestigd)',amt:-e.amount,kind:'uitgave'}); }
     const events=[];
+    if(k===0){ for(const a of S.actuals) if(a.kind==='uit'&&a.monthTotal==null&&isDue(a)) events.push({date:today,txt:(a.note||a.cat)+' (nog niet bevestigd)',amt:-a.amount,kind:isInv(a)?'aankoop':'uitgave'}); for(const e of S.expected) if(e.kind==='uit'&&expDue(e)) events.push({date:today,txt:'Verwacht: '+(e.note||e.cat)+' (nog niet bevestigd)',amt:-e.amount,kind:'uitgave'}); }
     let inc=0, exp=0;
     if(k>0 && vrijFlows){
       for(const o of Object.values(expIncome(ym))) for(const x of Object.values(o)) inc+=x;
@@ -1768,9 +1781,12 @@ function curMonthRow(ym){
   const inc=sum(incR.map(a=>+a.amount))+sum(regI.map(x=>x.amt)), sI=sum(incI.map(x=>x.amt)), exp=sum(expR.map(a=>+a.amount))+sum(regE.map(x=>x.amt)), sE=sum(expI.map(x=>x.amt)), sV=sum(inv.map(x=>x.amt));
   const incL=[...incR.map(a=>({txt:a.cat+(a.sub?' › '+a.sub:'')+' (ingevoerd)',amt:+a.amount})),...regI], expL=[...expR.map(a=>({txt:a.cat+(a.sub?' › '+a.sub:'')+' (ingevoerd)',amt:+a.amount})),...regE];
   const rkL=pastAccRet(ym), rk=sum(rkL.map(x=>x.amt)), begin=sb.total, flow=inc+sI-exp-sE-sV, end=begin+flow+rk;
-  const mat=sum(openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date.slice(0,7)===ym).map(m=>m.amount));
-  const rkB=sum(rkL.filter(x=>{ const a=accById(x.id); return a&&a.besch; }).map(x=>x.amt));
-  return {ym,past:true,cur:true,begin,inc,exp,incL,expL,incI,expI,inv,sI,sE,sV,ret:rk,rk,rkL,un:0,unH:[],end,vrij:sb.besch+flow+mat+rkB,known:sb.known};
+  // vrij opneembaar: geld dat deze maand naar vastgezette rekeningen ging (nieuw deposito, aankoop beleggingen) volgt uit je saldi; deposito's die later deze maand vrijkomen komen erbij
+  const isB=x=>{ const a=accById(x.id); return a&&a.besch; };
+  const rkB=sum(rkL.filter(isB).map(x=>x.amt)), rkNB=sum(rkL.filter(x=>!isB(x)).map(x=>x.amt));
+  const transferIn=((se.total-se.besch)-(sb.total-sb.besch))-rkNB;
+  const matF=sum(openAccs().map(maturityOf).filter(m=>m&&m.amount!=null&&m.date.slice(0,7)===ym&&m.date>today).map(m=>m.amount));
+  return {ym,past:true,cur:true,begin,inc,exp,incL,expL,incI,expI,inv,sI,sE,sV,ret:rk,rk,rkL,un:0,unH:[],end,vrij:sb.besch+flow+rkB-transferIn+matF,transferIn,known:sb.known};
 }
 function actualMonthRow(ym){
   if(ym===curYm()) return curMonthRow(ym);
@@ -1874,7 +1890,7 @@ function kortPlan(off=kortOff,count=12){
     const li=lost[k-1]||{lost:0,gain:0}; const ret=(sim[k-1]?sim[k-1].total:0)-li.lost+li.gain, retL=[...(sim[k-1]?sim[k-1].byAcc:[]),...(Math.abs(li.gain)>=0.5?[{txt:'Rente over gespaard overschot',amt:li.gain,toVrij:true}]:[]),...(li.lost>=0.5?[{txt:'Correctie: lager saldo door aankopen/uitgaven',amt:-li.lost,toVrij:true}]:[])];
     const begin=v; v=v+inc-exp+sI-sE-sV+ret;
     const mat=sum(mats.filter(m=>inFirst(m.date)).map(m=>m.amount));
-    vr=vr+inc-exp+sI-sE-sV-inlegNB+mat+sum((retL||[]).filter(x=>x.toVrij).map(x=>x.amt));
+    vr=vr+inc-exp+sI-sE-sV-inlegNB+mat+sum(vrijRet(retL).map(x=>x.amt));
     rows.push({ym,begin,inc,incL,exp,incI,expI,inv,sI,sE,sV,ret,retL,end:v,vrij:vr});
   }
   // venster: 12 maanden vanaf (volgende maand + kortOff); maanden t/m nu zijn werkelijke cijfers
