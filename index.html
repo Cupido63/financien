@@ -2704,19 +2704,22 @@ async function pdfRows(file){
   const out=[]; let last=null;
   for(const l of lines){
     const m=[...l.text.matchAll(AMT)]; let label=l.text.replace(AMT,'').replace(/€/g,'').replace(/\s+/g,' ').trim(); if(meta(label)) label='';
-    if(!m.length){ if(label&&!meta(l.text)) last={t:label,p:l.p,y:l.y,x:l.x}; continue; }
+    if(label&&!/[a-zà-ÿ]{2}/i.test(label)){ if(m.length) continue; label=''; } // alleen cijfers (datum, grafiek-as): geen categorie
+    if(!m.length){ if(label&&!meta(l.text)){ // een lange naam kan over twee regels lopen: direct eronder, zelfde inspringing → samenvoegen
+        if(last&&last.p===l.p&&!last.used&&Math.abs(last.x-l.x)<2.5&&last.y-l.y<15) last={t:last.t+' '+label,p:l.p,y:l.y,x:last.x}; else last={t:label,p:l.p,y:l.y,x:l.x}; } continue; }
     const v=parseNum(m[m.length-1][0].replace(/[\s€]/g,'')); let x=l.x;
     if(!label&&last&&last.p===l.p&&last.y-l.y<30){ label=last.t; x=last.x; }
     if(!label||isNaN(v)) continue;
     out.push({name:label,amt:Math.round(Math.abs(v)*100)/100,x}); last=null; }
   // totalen herkennen, zodat een hoofdcategorie en zijn subcategorieën niet dubbel tellen
   const eq=(a,b)=>Math.abs(a-b)<0.015;
-  out.forEach((r,i)=>{ const kids=[]; for(let j=i+1;j<out.length&&out[j].x>r.x+3;j++) kids.push(out[j]); if(kids.length&&eq(sum(kids.map(k=>k.amt)),r.amt)) r.tot=true; });
+  out.forEach((r,i)=>{ const kids=[]; for(let j=i+1;j<out.length&&out[j].x>r.x+3;j++) kids.push(out[j]); if(kids.length&&eq(sum(kids.map(k=>k.amt)),r.amt)){ r.tot=true; r.kids=kids; } });
   // dezelfde naam met hetzelfde bedrag staat vaak twee keer in een rapport (bijv. in een samenvatting én in de lijst): één telt.
   // Is één van de twee een hoofdcategorie met regels eronder, dan blijft die (als totaal) en is de andere dubbel.
   const seen=new Set();
   out.forEach(r=>{ const k=r.name.toLowerCase()+'|'+r.amt.toFixed(2); if(seen.has(k)) return; seen.add(k);
-    const G=out.filter(o=>o.name.toLowerCase()===r.name.toLowerCase()&&eq(o.amt,r.amt)); if(G.length<2) return;
+    // een subcategorie met dezelfde naam als zijn hoofdcategorie (bijv. Abonnementen onder Abonnementen) is géén dubbele regel
+    let G=out.filter(o=>o.name.toLowerCase()===r.name.toLowerCase()&&eq(o.amt,r.amt)); G=G.filter(o=>!G.some(q=>q.kids&&q.kids.includes(o))); if(G.length<2) return;
     const keep=G.find(o=>o.tot)||G[0]; G.forEach(o=>{ if(o!==keep) o.dup=true; }); });
   out.forEach(r=>{ if(r.tot||r.dup) return; const rest=out.filter(o=>o!==r&&!o.tot&&!o.dup); if(rest.length>=2&&eq(sum(rest.map(o=>o.amt)),r.amt)) r.tot=true; }); // eindtotaal
   // hoofdcategorie in het rapport onthouden (helpt bij het koppelen, bijv. "Bankkosten" onder "Bank")
