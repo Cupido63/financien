@@ -2724,10 +2724,13 @@ async function pdfRows(file){
   out.forEach(r=>{ if(r.tot||r.dup) return; const rest=out.filter(o=>o!==r&&!o.tot&&!o.dup); if(rest.length>=2&&eq(sum(rest.map(o=>o.amt)),r.amt)) r.tot=true; }); // eindtotaal
   // hoofdcategorie in het rapport onthouden (helpt bij het koppelen, bijv. "Bankkosten" onder "Bank")
   out.forEach((r,i)=>{ if(r.tot||r.dup) return; for(let j=i-1;j>=0;j--){ const o=out[j]; if(o.tot&&!o.dup&&o.x<r.x-3){ r.parent=o.name; break; } } });
-  return out.map(({name,amt,tot,dup,parent})=>({name,amt,tot:!!tot&&!dup,dup:!!dup,parent:parent||''}));
+  const res=out.map(({name,amt,tot,dup,parent})=>({name,amt,tot:!!tot&&!dup,dup:!!dup,parent:parent||''}));
+  // voor 'Wat ziet de app in de PDF?': alle tekstregels, met bedragen onleesbaar gemaakt
+  res.lines=lines.map(l=>({p:l.p,x:Math.round(l.x),y:Math.round(l.y),t:l.text.replace(AMT,' € •• ').replace(/€\s*€/g,'€').replace(/\d/g,'•').replace(/\s+/g,' ').trim(),amt:new RegExp(AMT.source).test(l.text)}));
+  return res;
 }
 function csvImport(kind){
-  const isU=kind!=='in'; let rows=null, fname='', ym=invYm();
+  const isU=kind!=='in'; let rows=null, fname='', ym=invYm(), pdfLines=null;
   const T=csvTargets(kind), cats=isU?S.expCats:S.incCats;
   const opts=sel=>{ let o=`<option value="">– niet meenemen –</option>`;
     for(const c of cats){ const t=T.filter(x=>x.c===c); o+=`<optgroup label="${esc(c)}">`+t.map(x=>`<option value="${esc(x.v)}" ${x.v===sel?'selected':''}>${esc(x.sb?x.sb:c)}</option>`).join('');
@@ -2742,6 +2745,9 @@ function csvImport(kind){
       ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched&&!r.tot&&!r.dup?' style="background:#fff6d6"':r.dup&&!r.t?' style="opacity:.55"':''}><td>${esc(r.name)}${r.dup?'<div class="small muted">staat al eerder in de PDF</div>':r.parent?`<div class="small muted">onder ${esc(r.parent)}</div>`:r.tot?'<div class="small muted">lijkt het totaal van de regels eronder</div>':''}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
       <tr class="tot"><td>Totaal dat wordt ingelezen</td><td class="n">${E2(total)}</td><td></td><td></td></tr></table></div>
       ${rows.some(r=>r.tot)?`<p class="small muted">Regels die het totaal zijn van de regels eronder (bijv. een hoofdcategorie) staan op "niet meenemen", anders tellen ze dubbel.</p>`:''}${rows.some(r=>r.dup)?`<p class="small muted">${rows.filter(r=>r.dup).length} regel(s) staan twee keer in de PDF met hetzelfde bedrag; alleen de eerste telt mee.</p>`:''}${rows.some(r=>!r.t&&!r.touched&&!r.tot&&!r.dup)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched&&!r.tot&&!r.dup).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
+    if(pdfLines) $('#ciBody').insertAdjacentHTML('beforeend',`<details style="margin-top:8px"><summary class="small"><b>Wat ziet de app in de PDF?</b> (bedragen onleesbaar gemaakt)</summary>
+      <p class="small muted">Elke regel zoals de app hem leest. "inspr." is hoe ver de regel inspringt, "omlaag" de afstand tot de regel erboven. Je kunt hier veilig een screenshot van maken: de cijfers zijn vervangen door •.</p>
+      <div class="tw" style="max-height:340px;overflow:auto"><table class="small"><tr><th>blz</th><th class="n">inspr.</th><th class="n">omlaag</th><th>tekst</th></tr>${pdfLines.map((l,i)=>{ const pv=pdfLines[i-1]; return `<tr><td>${l.p}</td><td class="n">${l.x}</td><td class="n">${pv&&pv.p===l.p?pv.y-l.y:''}</td><td>${esc(l.t)}${l.amt?' <span class="badge">bedrag</span>':''}</td></tr>`; }).join('')}</table></div></details>`);
     document.querySelectorAll('.ciT').forEach(el=>el.onchange=()=>{ rows[+el.dataset.i].t=el.value; rows[+el.dataset.i].touched=true; draw(); });
   };
   $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:640px"><h3>${isU?'Uitgaven':'Inkomsten'} inlezen uit CSV of PDF</h3>
@@ -2758,6 +2764,7 @@ function csvImport(kind){
       try{ P=await pdfRows(f); }catch(err){ rows=null; draw(); $('#ciErr').textContent='De PDF kon niet gelezen worden'+(/import|module|fetch|Failed/i.test(String(err))?': de PDF-lezer (pdf.min.js en pdf.worker.min.js) ontbreekt naast index.html.':'.'); $('#ciSave').disabled=true; return; } }
     else { let txt=await f.text(); if(/\uFFFD/.test(txt)){ try{ txt=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); }catch(_){} } P=csvParse(txt); }
     if(!P||!P.length){ rows=null; draw(); $('#ciErr').textContent=isPdf?'In deze PDF zijn geen regels met een naam en een bedrag gevonden.':'Dit bestand kon niet gelezen worden. Verwacht: een kolom met de (sub)categorie en een kolom met het bedrag.'; $('#ciSave').disabled=true; return; }
+    pdfLines=isPdf&&P?P.lines:null;
     const mp=((S.settings.csvMap||{})[kind]||{});
     rows=P.map(r=>({...r,t:r.dup||(r.tot&&mp[r.name]==null)?'':csvAuto(kind,r.name,r.parent)}));
     const g=csvGuessYm(fname); if(g){ ym=g; $('#ciYm').innerHTML=months(); }
