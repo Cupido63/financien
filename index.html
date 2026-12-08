@@ -2628,7 +2628,7 @@ function vUitIn(kind){
   const nVast=S.recurring.filter(r=>r.kind===kind&&!isOnceRec(r)).length;
   let h=`<div class="row"><div><h1>${isU?'Uitgaven':'Inkomsten'}</h1><p class="sub">${isU?'Alles over uitgaven op één plek: per maand, losse en grote uitgaven, vaste lasten en wat gepland staat.':'Alles over inkomsten op één plek: per maand (werkelijk en verwacht), losse inkomsten, vaste inkomsten en wat gepland staat.'}</p></div><span class="spacer"></span>
     <div class="toggle" style="margin-right:8px"><button data-a="invView" data-v="maand" class="${invView==='maand'?'on':''}">Maand</button><button data-a="invView" data-v="jaar" class="${invView==='jaar'?'on':''}">Jaar</button></div>
-    <button class="btn" data-a="addAny" data-k="${kind}">${isU?'+ Uitgave':'+ Inkomst'}</button></div>${demoBanner()}
+    <button class="btn sec" data-a="csvImp" data-k="${kind}" style="margin-right:8px" title="Maandbedragen per categorie inlezen uit een CSV-bestand (bijv. uit Grassfield)">📄 CSV</button><button class="btn" data-a="addAny" data-k="${kind}">${isU?'+ Uitgave':'+ Inkomst'}</button></div>${demoBanner()}
   <div class="card" style="padding:12px 16px"><input id="zoek" data-kind="${kind}" placeholder="${isU?'Zoek uitgave (omschrijving, categorie of bedrag)…':'Zoek inkomst (omschrijving, categorie, persoon of bedrag)…'}" value="${esc(zoekQ[kind])}" style="width:100%" autocomplete="off"><div id="zoekRes">${zoekHtml(kind)}</div></div>
   ${grid}
   ${invView==='maand'?monthLoose(kind,ym):''}`;
@@ -2651,6 +2651,77 @@ function shadowModal(){ const L=(S.settings.shadowList||[]).slice().sort((a,b)=>
   $('#shX').onclick=closeModal; $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
   $('#shDone').onclick=()=>{ delete S.settings.shadowList; closeModal(); save(); render(); }; }
 /* Grote uitgave in meerdere termijnen betalen: elke termijn wordt een eigen betaling met datum en bedrag */
+/* CSV-import: maandbedragen per (sub)categorie, bijv. uit Grassfield. Het bestand wordt alleen op dit apparaat gelezen. */
+const MFULL=['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'];
+function csvParse(txt){
+  txt=txt.replace(/^﻿/,''); const lines=txt.split(/\r?\n/).filter(l=>l.trim()!=='');
+  if(!lines.length) return null;
+  const h=lines[0]; const sep=[';','\t',','].map(c=>[c,h.split(c).length]).sort((x,y)=>y[1]-x[1])[0][0];
+  const split=l=>{ const out=[]; let cur='',q=false; for(const ch of l){ if(ch==='"'){ q=!q; continue; } if(ch===sep&&!q){ out.push(cur); cur=''; } else cur+=ch; } out.push(cur); return out.map(x=>x.trim()); };
+  const head=split(h).map(x=>x.toLowerCase());
+  let ni=head.findIndex(x=>/subcat/.test(x)); if(ni<0) ni=head.findIndex(x=>/categ|omschr|naam|post/.test(x)); if(ni<0) ni=0;
+  let ai=head.findIndex(x=>/bedrag|amount|totaal|euro/.test(x)); if(ai<0) ai=head.length>1?head.length-1:-1;
+  if(ai<0||ai===ni) return null;
+  const rows={};
+  for(const l of lines.slice(1)){ const c=split(l), n=(c[ni]||'').trim(), v=parseNum(c[ai]); if(!n||isNaN(v)) continue; rows[n]=(rows[n]||0)+Math.abs(v); }
+  return Object.entries(rows).map(([name,amt])=>({name,amt:Math.round(amt*100)/100}));
+}
+function csvGuessYm(fn){ const f=(fn||'').toLowerCase(); const y=(f.match(/20\d\d/)||[])[0];
+  let m=MFULL.findIndex(x=>f.includes(x)); if(m<0) m=MN.findIndex(x=>new RegExp('(^|[^a-z])'+x+'([^a-z]|$)').test(f));
+  if(y&&m>=0) return y+'-'+pad(m+1); return null; }
+function csvTargets(kind){ const cats=kind==='in'?S.incCats:S.expCats, out=[];
+  for(const c of cats){ const subs=(S.subCats[c]||[]); if(kind==='uit'&&subs.length) for(const sb of subs) out.push({v:c+'|'+sb,c,sb,l:sb}); else out.push({v:c+'|',c,sb:'',l:c}); }
+  return out; }
+function csvAuto(kind,name){ const map=((S.settings.csvMap||{})[kind]||{}); if(map[name]!=null) return map[name]==='-'?'':map[name];
+  const n=name.toLowerCase().trim(), T=csvTargets(kind);
+  const hit=T.find(t=>t.sb&&t.sb.toLowerCase()===n)||T.find(t=>t.c.toLowerCase()===n); if(hit) return hit.v;
+  // anders: woorden die overeenkomen (eerste 5 letters), bijv. "Benzine & opladen" ↔ "Brandstof/benzine"
+  const W=x=>x.toLowerCase().split(/[^a-zà-ÿ]+/).filter(w=>w.length>=4).map(w=>w.slice(0,5));
+  const nw=W(name); let best=null,bs=0;
+  for(const t of T){ const tw=new Set([...W(t.sb||''),...W(t.c).map(w=>'~'+w)]); let sc=0; for(const w of nw){ if(tw.has(w)) sc+=2; else if(tw.has('~'+w)) sc+=1; } if(sc>bs){ bs=sc; best=t; } }
+  return best?best.v:''; }
+function csvImport(kind){
+  const isU=kind!=='in'; let rows=null, fname='', ym=invYm();
+  const T=csvTargets(kind), cats=isU?S.expCats:S.incCats;
+  const opts=sel=>{ let o=`<option value="">– niet meenemen –</option>`;
+    for(const c of cats){ const t=T.filter(x=>x.c===c); o+=`<optgroup label="${esc(c)}">`+t.map(x=>`<option value="${esc(x.v)}" ${x.v===sel?'selected':''}>${esc(x.sb?x.sb:c)}</option>`).join('');
+      if(isU&&sel&&sel==='new|'+c) o+=`<option value="new|${esc(c)}" selected>＋ nieuwe subcategorie</option>`; else if(isU) o+=`<option value="new|${esc(c)}">＋ nieuwe subcategorie</option>`;
+      o+='</optgroup>'; } return o; };
+  const months=()=>{ const L=[]; for(let i=-24;i<=1;i++) L.push(iYm(ymI(curYm())+i)); if(!L.includes(ym)) L.push(ym); return L.sort().reverse().map(m=>`<option value="${m}" ${m===ym?'selected':''}>${esc(mName(m))}</option>`).join(''); };
+  const draw=()=>{
+    if(!rows){ $('#ciBody').innerHTML=''; return; }
+    const total=sum(rows.filter(r=>r.t).map(r=>r.amt));
+    const exist=r=>{ if(!r.t||r.t.startsWith('new|')) return null; const [c,sb]=r.t.split('|'); const g=gridRec(ym,c,sb,kind); return g?+g.amount:null; };
+    $('#ciBody').innerHTML=`<div class="tw"><table><tr><th>In het bestand</th><th class="n">Bedrag</th><th>Zet bij</th><th class="n">Nu in ${esc(mName(ym))}</th></tr>
+      ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched?' style="background:#fff6d6"':''}><td>${esc(r.name)}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
+      <tr class="tot"><td>Totaal dat wordt ingelezen</td><td class="n">${E2(total)}</td><td></td><td></td></tr></table></div>
+      ${rows.some(r=>!r.t&&!r.touched)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
+    document.querySelectorAll('.ciT').forEach(el=>el.onchange=()=>{ rows[+el.dataset.i].t=el.value; rows[+el.dataset.i].touched=true; draw(); });
+  };
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:640px"><h3>${isU?'Uitgaven':'Inkomsten'} inlezen uit CSV</h3>
+    <p class="small muted">Kies een CSV-bestand met per regel een (sub)categorie en een bedrag, bijvoorbeeld de export uit Grassfield. Het bestand wordt alleen op dit apparaat gelezen.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin:10px 0"><input type="file" id="ciFile" accept=".csv,.txt,text/csv"><label class="small">Maand <select id="ciYm">${months()}</select></label></div>
+    <div id="ciBody"></div><div class="err" id="ciErr"></div>
+    <div class="actions"><button class="btn ghost" id="ciX">Annuleren</button><span class="spacer"></span><button class="btn" id="ciSave" disabled>Inlezen</button></div></div></div>`;
+  $('#ciX').onclick=closeModal;
+  $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
+  $('#ciYm').onchange=e=>{ ym=e.target.value; draw(); };
+  $('#ciFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; fname=f.name; $('#ciErr').textContent='';
+    let txt=await f.text(); if(/\uFFFD/.test(txt)){ try{ txt=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); }catch(_){} }
+    const P=csvParse(txt); if(!P||!P.length){ rows=null; draw(); $('#ciErr').textContent='Dit bestand kon niet gelezen worden. Verwacht: een kolom met de (sub)categorie en een kolom met het bedrag.'; $('#ciSave').disabled=true; return; }
+    rows=P.map(r=>({...r,t:csvAuto(kind,r.name)}));
+    const g=csvGuessYm(fname); if(g){ ym=g; $('#ciYm').innerHTML=months(); }
+    $('#ciSave').disabled=false; draw(); };
+  $('#ciSave').onclick=()=>{ if(!rows) return;
+    const agg={}; let n=0;
+    S.settings.csvMap ||= {}; const map=(S.settings.csvMap[kind] ||= {});
+    for(const r of rows){ if(r.t) map[r.name]=r.t; else if(r.touched) map[r.name]='-'; if(!r.t) continue; let t=r.t;
+      if(t.startsWith('new|')){ const c=t.slice(4); const lst=(S.subCats[c] ||= []); if(!lst.includes(r.name)) lst.push(r.name); t=c+'|'+r.name; map[r.name]=t; }
+      agg[t]=(agg[t]||0)+r.amt; }
+    for(const [t,v] of Object.entries(agg)){ const [c,sb]=t.split('|'); setGrid(ym,c,sb,Math.round(v*100)/100,kind); n++; }
+    if(kind==='uit') syncTotals();
+    closeModal(); save(); render(); toast(`${n} bedrag${n===1?'':'en'} ingelezen in ${mName(ym)}`); };
+}
 function termModal(id){
   const a0=S.actuals.find(a=>a.id===id); if(!a0) return;
   const G=a0.payGroup?S.actuals.filter(a=>a.payGroup===a0.payGroup).sort((x,y)=>x.date<y.date?-1:1):[a0];
@@ -3610,6 +3681,7 @@ document.addEventListener('click',e=>{
     case 'unxY': unxYear(b.dataset.y); break;
     case 'groteF': groteF=b.dataset.v; keepScroll(); break;
     case 'addAny': addAnyBox(k); break;
+    case 'csvImp': csvImport(k); break;
     case 'payAsk': payAsk(b.dataset.t,id); break;
     case 'terms': termModal(id); break;
     case 'shGo': closeModal(); gridYm=b.dataset.ym; invView='maand'; invKind=b.dataset.k; invMode='act'; location.hash='#'+(b.dataset.k==='in'?'inkomsten':'uitgaven'); render(); break;
