@@ -2680,6 +2680,33 @@ function csvAuto(kind,name){ const map=((S.settings.csvMap||{})[kind]||{}); if(m
   const nw=W(name); let best=null,bs=0;
   for(const t of T){ const tw=new Set([...W(t.sb||''),...W(t.c).map(w=>'~'+w)]); let sc=0; for(const w of nw){ if(tw.has(w)) sc+=2; else if(tw.has('~'+w)) sc+=1; } if(sc>bs){ bs=sc; best=t; } }
   return best?best.v:''; }
+/* PDF-import: de PDF wordt op dit apparaat gelezen met pdf.js (pdf.min.js en pdf.worker.min.js naast index.html). */
+async function pdfLib(){ if(window._pdfjs) return window._pdfjs;
+  const m=await import(new URL('pdf.min.js',location.href).href); m.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href; return (window._pdfjs=m); }
+async function pdfRows(file){
+  const L=await pdfLib(); const doc=await L.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const items=[];
+  for(let p=1;p<=doc.numPages;p++){ const pg=await doc.getPage(p); const tc=await pg.getTextContent();
+    for(const it of tc.items){ const t=(it.str||'').trim(); if(t) items.push({p,x:it.transform[4],y:it.transform[5],t}); } }
+  items.sort((a,b)=>a.p-b.p||b.y-a.y||a.x-b.x);
+  const lines=[]; for(const it of items){ const l=lines[lines.length-1]; if(l&&l.p===it.p&&Math.abs(l.y-it.y)<2.5) l.parts.push(it); else lines.push({p:it.p,y:it.y,parts:[it]}); }
+  for(const l of lines){ l.parts.sort((a,b)=>a.x-b.x); l.text=l.parts.map(x=>x.t).join(' ').replace(/\s+/g,' ').trim(); l.x=l.parts[0].x; }
+  const AMT=/(-?\s*€\s*-?\s*\d{1,3}(?:\.\d{3})*,\d{2}|-?\d{1,3}(?:\.\d{3})*,\d{2})(?!\d)/g;
+  const meta=t=>/transacti|•|^\d+([.,]\d+)?\s*%$/i.test(t);
+  const out=[]; let last=null;
+  for(const l of lines){
+    const m=[...l.text.matchAll(AMT)]; let label=l.text.replace(AMT,'').replace(/€/g,'').replace(/\s+/g,' ').trim(); if(meta(label)) label='';
+    if(!m.length){ if(label&&!meta(l.text)) last={t:label,p:l.p,y:l.y,x:l.x}; continue; }
+    const v=parseNum(m[m.length-1][0].replace(/[\s€]/g,'')); let x=l.x;
+    if(!label&&last&&last.p===l.p&&last.y-l.y<30){ label=last.t; x=last.x; }
+    if(!label||isNaN(v)) continue;
+    out.push({name:label,amt:Math.round(Math.abs(v)*100)/100,x}); last=null; }
+  // totalen herkennen, zodat een hoofdcategorie en zijn subcategorieën niet dubbel tellen
+  const eq=(a,b)=>Math.abs(a-b)<0.015;
+  out.forEach((r,i)=>{ const kids=[]; for(let j=i+1;j<out.length&&out[j].x>r.x+3;j++) kids.push(out[j]); if(kids.length&&eq(sum(kids.map(k=>k.amt)),r.amt)) r.tot=true; });
+  out.forEach(r=>{ if(r.tot) return; const rest=out.filter(o=>o!==r&&!o.tot); if(rest.length>=2&&eq(sum(rest.map(o=>o.amt)),r.amt)) r.tot=true; }); // eindtotaal
+  return out.map(({name,amt,tot})=>({name,amt,tot:!!tot}));
+}
 function csvImport(kind){
   const isU=kind!=='in'; let rows=null, fname='', ym=invYm();
   const T=csvTargets(kind), cats=isU?S.expCats:S.incCats;
@@ -2693,23 +2720,27 @@ function csvImport(kind){
     const total=sum(rows.filter(r=>r.t).map(r=>r.amt));
     const exist=r=>{ if(!r.t||r.t.startsWith('new|')) return null; const [c,sb]=r.t.split('|'); const g=gridRec(ym,c,sb,kind); return g?+g.amount:null; };
     $('#ciBody').innerHTML=`<div class="tw"><table><tr><th>In het bestand</th><th class="n">Bedrag</th><th>Zet bij</th><th class="n">Nu in ${esc(mName(ym))}</th></tr>
-      ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched?' style="background:#fff6d6"':''}><td>${esc(r.name)}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
+      ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched&&!r.tot?' style="background:#fff6d6"':''}><td>${esc(r.name)}${r.tot?'<div class="small muted">lijkt het totaal van de regels eronder</div>':''}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
       <tr class="tot"><td>Totaal dat wordt ingelezen</td><td class="n">${E2(total)}</td><td></td><td></td></tr></table></div>
-      ${rows.some(r=>!r.t&&!r.touched)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
+      ${rows.some(r=>r.tot)?`<p class="small muted">Regels die het totaal zijn van de regels eronder (bijv. een hoofdcategorie) staan op "niet meenemen", anders tellen ze dubbel.</p>`:''}${rows.some(r=>!r.t&&!r.touched&&!r.tot)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched&&!r.tot).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
     document.querySelectorAll('.ciT').forEach(el=>el.onchange=()=>{ rows[+el.dataset.i].t=el.value; rows[+el.dataset.i].touched=true; draw(); });
   };
-  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:640px"><h3>${isU?'Uitgaven':'Inkomsten'} inlezen uit CSV</h3>
-    <p class="small muted">Kies een CSV-bestand met per regel een (sub)categorie en een bedrag, bijvoorbeeld de export uit Grassfield. Het bestand wordt alleen op dit apparaat gelezen.</p>
-    <div class="row" style="gap:10px;flex-wrap:wrap;margin:10px 0"><input type="file" id="ciFile" accept=".csv,.txt,text/csv"><label class="small">Maand <select id="ciYm">${months()}</select></label></div>
+  $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:640px"><h3>${isU?'Uitgaven':'Inkomsten'} inlezen uit CSV of PDF</h3>
+    <p class="small muted">Kies een CSV-bestand met per regel een (sub)categorie en een bedrag, of een PDF-rapport, zoals het financieel rapport uit Grassfield. Het bestand wordt alleen op dit apparaat gelezen. Controleer bij een PDF of de bedragen kloppen met het rapport.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin:10px 0"><input type="file" id="ciFile" accept=".csv,.txt,.pdf,text/csv,application/pdf"><label class="small">Maand <select id="ciYm">${months()}</select></label></div>
     <div id="ciBody"></div><div class="err" id="ciErr"></div>
     <div class="actions"><button class="btn ghost" id="ciX">Annuleren</button><span class="spacer"></span><button class="btn" id="ciSave" disabled>Inlezen</button></div></div></div>`;
   $('#ciX').onclick=closeModal;
   $('#ov').addEventListener('mousedown',e=>{ if(e.target.id==='ov') closeModal(); });
   $('#ciYm').onchange=e=>{ ym=e.target.value; draw(); };
   $('#ciFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; fname=f.name; $('#ciErr').textContent='';
-    let txt=await f.text(); if(/\uFFFD/.test(txt)){ try{ txt=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); }catch(_){} }
-    const P=csvParse(txt); if(!P||!P.length){ rows=null; draw(); $('#ciErr').textContent='Dit bestand kon niet gelezen worden. Verwacht: een kolom met de (sub)categorie en een kolom met het bedrag.'; $('#ciSave').disabled=true; return; }
-    rows=P.map(r=>({...r,t:csvAuto(kind,r.name)}));
+    const isPdf=/\.pdf$/i.test(fname)||f.type==='application/pdf'; let P=null;
+    if(isPdf){ $('#ciBody').innerHTML='<p class="small muted">PDF wordt gelezen…</p>';
+      try{ P=await pdfRows(f); }catch(err){ rows=null; draw(); $('#ciErr').textContent='De PDF kon niet gelezen worden'+(/import|module|fetch|Failed/i.test(String(err))?': de PDF-lezer (pdf.min.js en pdf.worker.min.js) ontbreekt naast index.html.':'.'); $('#ciSave').disabled=true; return; } }
+    else { let txt=await f.text(); if(/\uFFFD/.test(txt)){ try{ txt=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); }catch(_){} } P=csvParse(txt); }
+    if(!P||!P.length){ rows=null; draw(); $('#ciErr').textContent=isPdf?'In deze PDF zijn geen regels met een naam en een bedrag gevonden.':'Dit bestand kon niet gelezen worden. Verwacht: een kolom met de (sub)categorie en een kolom met het bedrag.'; $('#ciSave').disabled=true; return; }
+    const mp=((S.settings.csvMap||{})[kind]||{});
+    rows=P.map(r=>({...r,t:(r.tot&&mp[r.name]==null)?'':csvAuto(kind,r.name)}));
     const g=csvGuessYm(fname); if(g){ ym=g; $('#ciYm').innerHTML=months(); }
     $('#ciSave').disabled=false; draw(); };
   $('#ciSave').onclick=()=>{ if(!rows) return;
