@@ -2672,14 +2672,22 @@ function csvGuessYm(fn){ const f=(fn||'').toLowerCase(); const y=(f.match(/20\d\
 function csvTargets(kind){ const cats=kind==='in'?S.incCats:S.expCats, out=[];
   for(const c of cats){ const subs=(S.subCats[c]||[]); if(kind==='uit'&&subs.length) for(const sb of subs) out.push({v:c+'|'+sb,c,sb,l:sb}); else out.push({v:c+'|',c,sb:'',l:c}); }
   return out; }
-function csvAuto(kind,name){ const map=((S.settings.csvMap||{})[kind]||{}); if(map[name]!=null) return map[name]==='-'?'':map[name];
+function csvAuto(kind,name,parent){ const map=((S.settings.csvMap||{})[kind]||{}); if(map[name]!=null) return map[name]==='-'?'':map[name];
   const n=name.toLowerCase().trim(), T=csvTargets(kind);
   const hit=T.find(t=>t.sb&&t.sb.toLowerCase()===n)||T.find(t=>t.c.toLowerCase()===n); if(hit) return hit.v;
-  // anders: woorden die overeenkomen (eerste 5 letters), bijv. "Benzine & opladen" ↔ "Brandstof/benzine"
   const W=x=>x.toLowerCase().split(/[^a-zà-ÿ]+/).filter(w=>w.length>=4).map(w=>w.slice(0,5));
+  // daarna: de hoofdcategorie uit het rapport, als de app een categorie met die naam heeft (bijv. "Cadeaus" onder "Winkelen" → Winkelen)
+  if(parent){ const pn=parent.toLowerCase().trim(), inC=T.filter(t=>t.c.toLowerCase()===pn);
+    if(inC.length){ if(inC.length===1&&!inC[0].sb) return inC[0].v;
+      const nw0=W(name), m=inC.find(t=>t.sb&&W(t.sb).some(w=>nw0.includes(w))); return m?m.v:(kind==='uit'?'new|'+inC[0].c:inC[0].v); } }
+  // anders: woorden die overeenkomen (eerste 5 letters), bijv. "Benzine & opladen" ↔ "Brandstof/benzine"
   const nw=W(name); let best=null,bs=0;
-  for(const t of T){ const tw=new Set([...W(t.sb||''),...W(t.c).map(w=>'~'+w)]); let sc=0; for(const w of nw){ if(tw.has(w)) sc+=2; else if(tw.has('~'+w)) sc+=1; } if(sc>bs){ bs=sc; best=t; } }
-  return best?best.v:''; }
+  for(const t of T){ const tw=new Set([...W(t.sb||''),...(t.sb?[]:W(t.c))]); let sc=0; for(const w of nw) if(tw.has(w)) sc++; if(sc>bs){ bs=sc; best=t; } }
+  if(best) return best.v;
+  // anders: de hoofdcategorie uit het rapport, als die in de app een categorie zonder subcategorieën is (bijv. "Bankkosten" onder "Bank")
+  if(parent){ const pn=parent.toLowerCase().trim(), pw=W(parent);
+    const h=T.find(t=>!t.sb&&t.c.toLowerCase()===pn)||T.find(t=>!t.sb&&W(t.c).some(w=>pw.includes(w))); if(h) return h.v; }
+  return ''; }
 /* PDF-import: de PDF wordt op dit apparaat gelezen met pdf.js (pdf.min.js en pdf.worker.min.js naast index.html). */
 async function pdfLib(){ if(window._pdfjs) return window._pdfjs;
   const m=await import(new URL('pdf.min.js',location.href).href); m.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href; return (window._pdfjs=m); }
@@ -2704,8 +2712,16 @@ async function pdfRows(file){
   // totalen herkennen, zodat een hoofdcategorie en zijn subcategorieën niet dubbel tellen
   const eq=(a,b)=>Math.abs(a-b)<0.015;
   out.forEach((r,i)=>{ const kids=[]; for(let j=i+1;j<out.length&&out[j].x>r.x+3;j++) kids.push(out[j]); if(kids.length&&eq(sum(kids.map(k=>k.amt)),r.amt)) r.tot=true; });
-  out.forEach(r=>{ if(r.tot) return; const rest=out.filter(o=>o!==r&&!o.tot); if(rest.length>=2&&eq(sum(rest.map(o=>o.amt)),r.amt)) r.tot=true; }); // eindtotaal
-  return out.map(({name,amt,tot})=>({name,amt,tot:!!tot}));
+  // dezelfde naam met hetzelfde bedrag staat vaak twee keer in een rapport (bijv. in een samenvatting én in de lijst): één telt.
+  // Is één van de twee een hoofdcategorie met regels eronder, dan blijft die (als totaal) en is de andere dubbel.
+  const seen=new Set();
+  out.forEach(r=>{ const k=r.name.toLowerCase()+'|'+r.amt.toFixed(2); if(seen.has(k)) return; seen.add(k);
+    const G=out.filter(o=>o.name.toLowerCase()===r.name.toLowerCase()&&eq(o.amt,r.amt)); if(G.length<2) return;
+    const keep=G.find(o=>o.tot)||G[0]; G.forEach(o=>{ if(o!==keep) o.dup=true; }); });
+  out.forEach(r=>{ if(r.tot||r.dup) return; const rest=out.filter(o=>o!==r&&!o.tot&&!o.dup); if(rest.length>=2&&eq(sum(rest.map(o=>o.amt)),r.amt)) r.tot=true; }); // eindtotaal
+  // hoofdcategorie in het rapport onthouden (helpt bij het koppelen, bijv. "Bankkosten" onder "Bank")
+  out.forEach((r,i)=>{ if(r.tot||r.dup) return; for(let j=i-1;j>=0;j--){ const o=out[j]; if(o.tot&&!o.dup&&o.x<r.x-3){ r.parent=o.name; break; } } });
+  return out.map(({name,amt,tot,dup,parent})=>({name,amt,tot:!!tot&&!dup,dup:!!dup,parent:parent||''}));
 }
 function csvImport(kind){
   const isU=kind!=='in'; let rows=null, fname='', ym=invYm();
@@ -2720,9 +2736,9 @@ function csvImport(kind){
     const total=sum(rows.filter(r=>r.t).map(r=>r.amt));
     const exist=r=>{ if(!r.t||r.t.startsWith('new|')) return null; const [c,sb]=r.t.split('|'); const g=gridRec(ym,c,sb,kind); return g?+g.amount:null; };
     $('#ciBody').innerHTML=`<div class="tw"><table><tr><th>In het bestand</th><th class="n">Bedrag</th><th>Zet bij</th><th class="n">Nu in ${esc(mName(ym))}</th></tr>
-      ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched&&!r.tot?' style="background:#fff6d6"':''}><td>${esc(r.name)}${r.tot?'<div class="small muted">lijkt het totaal van de regels eronder</div>':''}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
+      ${rows.map((r,i)=>{ const e=exist(r); return `<tr${!r.t&&!r.touched&&!r.tot&&!r.dup?' style="background:#fff6d6"':r.dup&&!r.t?' style="opacity:.55"':''}><td>${esc(r.name)}${r.dup?'<div class="small muted">staat al eerder in de PDF</div>':r.parent?`<div class="small muted">onder ${esc(r.parent)}</div>`:r.tot?'<div class="small muted">lijkt het totaal van de regels eronder</div>':''}</td><td class="n">${E2(r.amt)}</td><td><select class="ciT" data-i="${i}" style="max-width:min(220px,38vw)">${opts(r.t)}</select></td><td class="n small ${e!=null?'':'muted'}">${e!=null?E2(e):'–'}</td></tr>`; }).join('')}
       <tr class="tot"><td>Totaal dat wordt ingelezen</td><td class="n">${E2(total)}</td><td></td><td></td></tr></table></div>
-      ${rows.some(r=>r.tot)?`<p class="small muted">Regels die het totaal zijn van de regels eronder (bijv. een hoofdcategorie) staan op "niet meenemen", anders tellen ze dubbel.</p>`:''}${rows.some(r=>!r.t&&!r.touched&&!r.tot)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched&&!r.tot).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
+      ${rows.some(r=>r.tot)?`<p class="small muted">Regels die het totaal zijn van de regels eronder (bijv. een hoofdcategorie) staan op "niet meenemen", anders tellen ze dubbel.</p>`:''}${rows.some(r=>r.dup)?`<p class="small muted">${rows.filter(r=>r.dup).length} regel(s) staan twee keer in de PDF met hetzelfde bedrag; alleen de eerste telt mee.</p>`:''}${rows.some(r=>!r.t&&!r.touched&&!r.tot&&!r.dup)?`<div class="warn"><b>Let op:</b> ${rows.filter(r=>!r.t&&!r.touched&&!r.tot&&!r.dup).length} regel(s) konden niet automatisch gekoppeld worden (geel). Kies waar ze bij horen, of laat ze op "niet meenemen" staan als ze niet meetellen (bijv. een overboeking naar je eigen spaarrekening).</div>`:''}<p class="small muted">Staat er voor een categorie al een maandbedrag, dan wordt dat <b>vervangen</b> door het bedrag uit het bestand. Losse uitgaven en grote uitgaven blijven staan. Je keuzes worden onthouden voor de volgende keer.</p>`;
     document.querySelectorAll('.ciT').forEach(el=>el.onchange=()=>{ rows[+el.dataset.i].t=el.value; rows[+el.dataset.i].touched=true; draw(); });
   };
   $('#modalRoot').innerHTML=`<div class="ov" id="ov"><div class="modal" style="max-width:640px"><h3>${isU?'Uitgaven':'Inkomsten'} inlezen uit CSV of PDF</h3>
@@ -2740,13 +2756,13 @@ function csvImport(kind){
     else { let txt=await f.text(); if(/\uFFFD/.test(txt)){ try{ txt=new TextDecoder('windows-1252').decode(await f.arrayBuffer()); }catch(_){} } P=csvParse(txt); }
     if(!P||!P.length){ rows=null; draw(); $('#ciErr').textContent=isPdf?'In deze PDF zijn geen regels met een naam en een bedrag gevonden.':'Dit bestand kon niet gelezen worden. Verwacht: een kolom met de (sub)categorie en een kolom met het bedrag.'; $('#ciSave').disabled=true; return; }
     const mp=((S.settings.csvMap||{})[kind]||{});
-    rows=P.map(r=>({...r,t:(r.tot&&mp[r.name]==null)?'':csvAuto(kind,r.name)}));
+    rows=P.map(r=>({...r,t:r.dup||(r.tot&&mp[r.name]==null)?'':csvAuto(kind,r.name,r.parent)}));
     const g=csvGuessYm(fname); if(g){ ym=g; $('#ciYm').innerHTML=months(); }
     $('#ciSave').disabled=false; draw(); };
   $('#ciSave').onclick=()=>{ if(!rows) return;
     const agg={}; let n=0;
     S.settings.csvMap ||= {}; const map=(S.settings.csvMap[kind] ||= {});
-    for(const r of rows){ if(r.t) map[r.name]=r.t; else if(r.touched) map[r.name]='-'; if(!r.t) continue; let t=r.t;
+    for(const r of rows){ if(!r.dup){ if(r.t) map[r.name]=r.t; else if(r.touched) map[r.name]='-'; } if(!r.t) continue; let t=r.t;
       if(t.startsWith('new|')){ const c=t.slice(4); const lst=(S.subCats[c] ||= []); if(!lst.includes(r.name)) lst.push(r.name); t=c+'|'+r.name; map[r.name]=t; }
       agg[t]=(agg[t]||0)+r.amt; }
     for(const [t,v] of Object.entries(agg)){ const [c,sb]=t.split('|'); setGrid(ym,c,sb,Math.round(v*100)/100,kind); n++; }
